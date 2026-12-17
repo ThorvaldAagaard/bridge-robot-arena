@@ -1,0 +1,60 @@
+{
+  "system": "Jack",
+  "robots": [
+    "Jack"
+  ],
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "attitude",
+      "secondFromNothing": null,
+      "fromDoubleton": "top",
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": "lowest"
+    },
+    "notrump": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": true,
+      "fromDoubleton": null,
+      "fromThreeSmall": "middle",
+      "fromFourSmall": "second",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "onDeclarersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "discards": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "attitude": "lowEncourages",
+    "count": null,
+    "residualCount": null,
+    "countInTrumps": null,
+    "trumpSignal": "none",
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": null,
+    "suitPreferenceOnAceLead": null,
+    "suitPreferenceWhenGivingRuff": true
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": true,
+    "attitude": true,
+    "count": true
+  }
+}

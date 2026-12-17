@@ -1,0 +1,29 @@
+# Puts ABRA on the internet with HTTPS. Caddy fetches and renews the certificates by itself.
+# Set LIVE_DOMAIN, CONTROL_DOMAIN and CONTROL_PASSWORD in .env first; both names must point to this computer, and
+# ports 80 and 443 must reach it.
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+services:
+  match-control:
+    environment:
+      CONTROL_PASSWORD: ${CONTROL_PASSWORD:?set CONTROL_PASSWORD in .env before Match Control goes on the internet}
+      LIVEHOST_PUBLIC_URL: https://${LIVE_DOMAIN}/
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      LIVE_DOMAIN: ${LIVE_DOMAIN:?set LIVE_DOMAIN in .env, e.g. live.example.org}
+      CONTROL_DOMAIN: ${CONTROL_DOMAIN:?set CONTROL_DOMAIN in .env, e.g. control.example.org}
+    configs: [{ source: caddyfile, target: /etc/caddy/Caddyfile }]
+    volumes: ["./data/caddy:/data"]
+
+configs:
+  caddyfile:
+    content: |
+      {$$LIVE_DOMAIN} {
+        reverse_proxy live-host:8099
+      }
+      {$$CONTROL_DOMAIN} {
+        reverse_proxy match-control:8097
+      }

@@ -1,0 +1,68 @@
+{
+  "system": "MicroBridge",
+  "robots": [
+    "MicroBridge"
+  ],
+  "cards": [
+    "MicroBridge"
+  ],
+  "nearest": {
+    "MicroBridge": [
+      "SAYC"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "king",
+      "touchingHonours": "top",
+      "length": "thirdAndLowest",
+      "secondFromNothing": false,
+      "fromDoubleton": null,
+      "fromThreeSmall": "top",
+      "fromFourSmall": "top",
+      "fromFiveSmall": "top",
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": null,
+      "fromThreeSmall": "top",
+      "fromFourSmall": "top",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "onDeclarersLead": {
+      "suit": "count",
+      "notrump": "count"
+    },
+    "discards": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "attitude": "highEncourages",
+    "count": "highLowEven",
+    "residualCount": null,
+    "countInTrumps": null,
+    "trumpSignal": "none",
+    "evenCountCard": "secondHighest",
+    "signalTricks": 0,
+    "countOnKingQueenLead": null,
+    "suitPreferenceOnAceLead": null,
+    "suitPreferenceWhenGivingRuff": null
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": true,
+    "attitude": false,
+    "count": false
+  }
+}

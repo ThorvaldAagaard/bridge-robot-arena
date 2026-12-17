@@ -1,0 +1,14 @@
+// The robots a match can be started with. The first start copies this sample to data/match-control/engines.json;
+// edit that copy. It is read again on every request, so adding a robot needs no restart.
+//
+//   name       the robot's name, shown on the page and sent to the opponents
+//   kind       seatapi for any server that speaks the Seat Robot API
+//   system     the convention card it plays, by its shared name
+//   url        its server; closedUrl = a second server for the Closed room, if it needs one. A robot on the same
+//              computer as Docker is http://host.docker.internal:<port>, not localhost
+//   tokenEnv   the environment variable holding its bearer token, if it wants one
+//   hours      when it may play, e.g. "06:00-12:00"; leave out for always
+[
+  { "name": "Robot A", "kind": "seatapi", "system": "SAYC", "url": "http://robot-a:9001" },
+  { "name": "Robot B", "kind": "seatapi", "system": "SAYC", "url": "http://robot-b:9001" }
+]

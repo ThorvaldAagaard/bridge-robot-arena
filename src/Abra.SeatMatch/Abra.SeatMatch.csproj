@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="SeatApi" />
+    <InternalsVisibleTo Include="Abra.SeatMatch.Tests" />
+    <ProjectReference Include="../SeatApi/SeatApi.csproj" />
+    <Compile Include="../Shared/AbraInfo.cs" Link="Shared/AbraInfo.cs" />
+    <Compile Include="../Shared/CliArgs.cs" Link="Shared/CliArgs.cs" />
+    <EmbeddedResource Include="Watch/watch.html" LogicalName="Abra.SeatMatch.watch.html" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,81 @@
+{
+  "system": "Brill",
+  "robots": [
+    "Brill",
+    "BrilliaNN"
+  ],
+  "cards": [
+    "Brill-21GF"
+  ],
+  "nearest": {
+    "Brill-21GF": [
+      "GIB-BBO",
+      "21GF"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "thirdFifth",
+      "secondFromNothing": false,
+      "fromDoubleton": "top",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": "lowest"
+    },
+    "notrump": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": "top",
+      "fromThreeSmall": "middle",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": "lowest"
+    },
+    "laterLengthFrom": "original"
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "onDeclarersLead": {
+      "suit": "count",
+      "notrump": "count"
+    },
+    "discards": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "attitude": "lowEncourages",
+    "count": "highLowOdd",
+    "residualCount": false,
+    "countInTrumps": false,
+    "countWhenDummyWins": true,
+    "discourageForRuff": true,
+    "trumpSignal": "none",
+    "evenCountCard": "secondHighest",
+    "signalTricks": 0,
+    "countOnKingQueenLead": false,
+    "aceAttitudeKingCount": true,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": true,
+    "noCountWhenPartnerCannotStop": true,
+    "suitPreference": "highForHigher",
+    "smithEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "smithEchoStyle": null
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": true,
+    "attitude": true,
+    "count": true
+  }
+}

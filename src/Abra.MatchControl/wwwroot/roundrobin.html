@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Round robin · ABRA Match Control</title>
+<link rel="stylesheet" href="match-control.css">
+</head>
+<body>
+<header>
+  <h1>ABRA Match Control</h1>
+  <nav><a href="./">Matches</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
+</header>
+<main class="wide" id="page" hidden>
+  <section>
+    <h2 id="title"></h2>
+    <div id="state"></div>
+    <div id="facts" class="note"></div>
+    <div id="bridgerez" class="note"></div>
+    <div id="problems"></div>
+  </section>
+  <section>
+    <h2>Standings</h2>
+    <div class="scroll"><table class="cross" id="cross"></table></div>
+    <div class="note">A row shows the robot's own IMPs won or lost in each match. <b>●</b> playing now, <b>·</b> not played yet. Click a result to see the match.</div>
+  </section>
+  <section>
+    <h2>Matches</h2>
+    <div class="scroll"><table id="rounds"></table></div>
+  </section>
+</main>
+<main class="wide" id="failed" hidden><section><div class="msg bad" id="why"></div><p><a href="./">Back to the matches</a></p></section></main>
+<script>
+const $ = id => document.getElementById(id);
+const eventId = new URLSearchParams(location.search).get('id');
+let evt = null, livePage = '';
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(path, opts) {
+  const r = await fetch(path, opts), t = await r.text();
+  if (r.ok) return t ? JSON.parse(t) : null;
+  let msg = t;
+  try { const j = JSON.parse(t); msg = typeof j === 'string' ? j : j.detail || j.title || t; } catch { }
+  throw new Error(msg || r.statusText);
+}
+const signed = n => (n > 0 ? '+' : '') + n;
+const scored = m => m.state === 'Finished' && m.homeImps != null && m.played > 0;
+const stopped = m => ['Failed', 'Interrupted', 'Cancelled'].includes(m.state) && !m.closed;
+const details = m => `./?match=${encodeURIComponent(m.id)}`;
+// Where a match is seen best: a finished one on its own page with the scoresheet, one on the live page there, any other in Match Control.
+const link = (m, text) => {
+  const page = !livePage ? '' : m.state === 'Finished' && m.played > 0 && m.played === m.total && !m.pastDeleted ? `${livePage}past/${encodeURIComponent(m.id)}/` : m.onAir ? livePage : '';
+  return page ? `<a href="${esc(page)}" target="_blank" rel="noopener">${text}</a>` : `<a href="${details(m)}">${text}</a>`;
+};
+// "17 request(s) taken, 2 not, ..." as SeatMatch sums up a match.
+function sent(m) { const n = /^(\d+) request\(s\) taken, (\d+) not/.exec(m.bridgerezResult || ''); return n ? { taken: +n[1], refused: +n[2] } : { taken: 0, refused: 0 }; }
+
+function draw() {
+  const e = evt, ms = e.matches;
+  document.title = `${e.title} · ABRA Match Control`;
+  $('title').textContent = e.title;
+  const playing = ms.filter(m => m.state === 'Running'), waiting = ms.filter(m => m.state === 'Queued');
+  const text = { Running: 'Running', Waiting: 'Waiting to start', Finished: 'Finished', Stopped: 'Stopped', Incomplete: 'Not complete' }[e.state] || e.state;
+  const live = e.state === 'Running' || e.state === 'Waiting';
+  $('state').innerHTML = `<span class="state ${e.state === 'Finished' || e.state === 'Running' ? 'ok' : e.state === 'Waiting' ? 'note' : 'bad'}">${text}: ${e.done} of ${e.total} matches played</span>`
+    + `${playing.length ? `, ${playing.length} playing now` : ''}${waiting.length ? `, ${waiting.length} waiting` : ''}`
+    + `<progress max="${e.total}" value="${e.done}"></progress>`
+    + (live ? `<button class="act stop" type="button" data-stop="1">■ Stop round robin</button>` : '')
+    + (live && !e.parallel ? ` <button class="act" type="button" data-parallel="1" title="The waiting matches play at once, as far as the robots and this computer allow">⇉ Play the rest in parallel</button>` : '');
+  $('facts').innerHTML = `${e.engines.length} robots, ${e.boards} boards a match, ${e.newBoardsEachRound ? 'new boards in each round' : 'the same boards in every match'}`
+    + `${e.seed ? `, seed ${esc(e.seed)}` : e.pbnName ? `, from ${esc(e.pbnName)}` : ''}, ${e.stream ? 'shown on the live page, one match at a time' : 'not shown on the live page'} · <a href="/api/events/${encodeURIComponent(e.id)}/files/standings.txt" target="_blank" rel="noopener">Standings as text</a>`;
+
+  const all = ms.map(sent), taken = all.reduce((n, x) => n + x.taken, 0), refused = all.reduce((n, x) => n + x.refused, 0);
+  $('bridgerez').innerHTML = e.bridgerezEvent
+    ? `BridgeRez: <a href="https://bridgerez.com/robots/#/e/${encodeURIComponent(e.bridgerezEvent)}" target="_blank" rel="noopener">${esc(e.bridgerezEvent)} ↗</a> · `
+      + (taken + refused ? `${taken} sent${refused ? `, <span class="bad">${refused} not accepted</span>` : ''} (counted when a match ends)` : 'the numbers come when the first match ends')
+    : '';
+
+  // What somebody should look at, with the button that helps.
+  const go = m => `<button class="act resume" type="button" data-id="${esc(m.id)}" data-act="continue">▶ Continue</button>`;
+  const name = m => link(m, `${esc(m.home)} v ${esc(m.away)}`);
+  $('problems').innerHTML = ms.flatMap(m => {
+    const out = [];
+    if (stopped(m) && m.started) out.push(`${name(m)} stopped before the end. ${esc(m.error || '')} ${go(m)}`);
+    else if (stopped(m)) out.push(`${name(m)} was taken off the queue before it began.`);
+    if (m.state === 'Finished' && m.void > 0) out.push(`${name(m)} has ${m.void} board${m.void === 1 ? '' : 's'} without a result. ${esc(m.error || '')} ${go(m)}`);
+    if (m.technical) out.push(`${name(m)} waits for a robot that failed on board ${esc(m.technical.board)}: ${esc(m.technical.reason)}`);
+    if (sent(m).refused || /stopped:/.test(m.bridgerezResult || '')) out.push(`${name(m)}: BridgeRez did not accept everything. ${esc(m.bridgerezResult)}`);
+    return out;
+  }).map(p => `<div class="problem">⚠ ${p}</div>`).join('');
+
+  // Everybody against everybody, in the order of the standings.
+  const order = e.standings.map(s => s.engine);
+  const between = (a, b) => ms.find(m => (m.home === a && m.away === b) || (m.home === b && m.away === a));
+  const cell = (a, b) => {
+    if (a === b) return '<td class="num self"></td>';
+    const m = between(a, b);
+    if (!m) return '<td class="num"></td>';
+    if (scored(m)) { const d = (m.homeImps - m.awayImps) * (m.home === a ? 1 : -1); return `<td class="num ${d > 0 ? 'ok' : d < 0 ? 'bad' : ''}">${link(m, signed(d))}</td>`; }
+    if (m.state === 'Running') return `<td class="num ok">${link(m, '●')}</td>`;
+    return `<td class="num">${link(m, stopped(m) ? '⚠' : '·')}</td>`;
+  };
+  $('cross').innerHTML = `<thead><tr><th>#</th><th>Robot</th>${order.map((n, i) => `<th class="num" title="${esc(n)}">${i + 1}</th>`).join('')}<th class="num">VP</th><th class="num">IMPs</th><th class="num">Matches</th></tr></thead><tbody>`
+    + e.standings.map((s, i) => `<tr><td>${i + 1}</td><td><b>${esc(s.engine)}</b></td>${order.map(b => cell(s.engine, b)).join('')}<td class="num"><b>${s.vp.toFixed(2)}</b></td><td class="num">${signed(s.net)}</td><td class="num">${s.matches}</td></tr>`).join('') + '</tbody>';
+
+  const line = m => {
+    const n = m.state === 'Running' && m.live ? `${m.live.homeImps} - ${m.live.awayImps}` : scored(m) ? `${m.homeImps} - ${m.awayImps}` : '';
+    const how = m.state === 'Running' ? `${m.paused ? 'Paused' : 'Playing'}, ${m.live ? m.live.played : 0} of ${m.live ? m.live.total : e.boards} boards`
+      : m.state === 'Queued' ? 'Waiting' : m.state === 'Cancelled' ? 'Stopped' : m.state;
+    const buttons = m.state === 'Running'
+      ? (m.paused ? `<button class="act resume" type="button" data-id="${esc(m.id)}" data-act="resume">▶ Resume</button>`
+        : `<button class="act pause" type="button" data-id="${esc(m.id)}" data-act="pause" title="Finishes the board being played, then waits">⏸ Pause</button>`) : '';
+    const more = m.started ? ` <a href="${details(m)}" title="Its log and files in Match Control">Details</a>` : '';
+    const pbn = m.pbn && scored(m) ? `<a href="/api/matches/${encodeURIComponent(m.id)}/files/${encodeURIComponent(m.pbn)}">PBN</a>` : '';
+    return `<tr><td></td><td>${link(m, `${esc(m.home)} v ${esc(m.away)}`)}</td><td class="num">${n}</td>`
+      + `<td><span class="state ${m.state === 'Running' || m.state === 'Finished' ? 'ok' : m.state === 'Queued' ? 'note' : 'bad'}">${how}</span>${m.onAir ? ' · on the live page' : ''}${m.waiting ? `<div class="note">${esc(m.waiting)}</div>` : ''}</td><td>${buttons}${pbn}${more}</td></tr>`;
+  };
+  const rounds = [...new Set(ms.map(m => m.round))].sort((a, b) => a - b);
+  $('rounds').innerHTML = '<thead><tr><th>Round</th><th>Match</th><th class="num">IMPs</th><th>State</th><th></th></tr></thead><tbody>' + rounds.map(r => {
+    const of = ms.filter(m => m.round === r);
+    return `<tr class="round"><td colspan="5">Round ${r} <span class="note">${of.filter(scored).length} of ${of.length} played</span></td></tr>` + of.map(line).join('');
+  }).join('') + '</tbody>';
+}
+
+async function load() {
+  evt = await api('/api/events/' + encodeURIComponent(eventId || ''));
+  $('page').hidden = false; $('failed').hidden = true;
+  draw();
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-act], button[data-stop], button[data-parallel]');
+  if (!b) return;
+  if (b.dataset.stop && !confirm(`Stop ${evt.title}?\n\nThe waiting matches come off the queue and the ones playing stop. The results so far stay, and a match that has begun can be continued.`)) return;
+  b.disabled = true;
+  try {
+    await api(b.dataset.stop ? `/api/events/${eventId}/cancel` : b.dataset.parallel ? `/api/events/${eventId}/parallel` : `/api/matches/${b.dataset.id}/${b.dataset.act}`, { method: 'POST' });
+  } catch (e) { alert(e.message); }
+  await load().catch(() => {});
+});
+(async () => {
+  const c = await api('/api/config');
+  if (c.publicUrl) { livePage = c.publicUrl.replace(/\/?$/, '/'); $('liveLink').href = c.publicUrl; $('liveLink').hidden = false; }
+  $('about').textContent = c.title;
+  $('signOut').hidden = !c.signIn;
+  await load();
+  setInterval(() => load().catch(() => {}), 5000);
+})().catch(e => { $('failed').hidden = false; $('why').textContent = e.message; });
+</script>
+<footer class="about"><span id="about">ABRA &ndash; Aagaard's Bridge Robot Arena</span>
+  <form id="signOut" method="post" action="/logout" hidden><button class="small">Sign out</button></form></footer>
+</body>
+</html>

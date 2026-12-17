@@ -1,0 +1,2325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seat Match Live</title>
+<!--
+  Abra.SeatMatch live viewer. Served by MatchWatchServer (--watch: one whole-state JSON message
+  per change) AND by Abra.LiveHost (the public page: a message with "full": true replaces the
+  state, any other is merged into it, and "host" says live / finished / interrupted / idle).
+  Self-contained on purpose: no CDN, no fonts to fetch.
+
+  Query options:
+    ?hide=1     hide the hands that are not visible at a real table (dummy shows after the lead)
+    ?played=0   draw only the cards still in hand (by default each hand is shown as dealt,
+                the cards already played greyed, and the whole deal once the board is over)
+    ?room=Open / ?room=Closed / ?room=both   one table only, or both (the default). The same
+                choice is the "Show only this table" button in a room heading (on hover), remembered
+                in the browser; a phone has Open/Closed tabs instead
+    ?scale=0.8  zoom the whole page (OBS: set the source to 1920x1080 and leave scale at 1)
+    ?bg=transparent   transparent page background, for overlaying in OBS
+    ?layout=mobile / ?layout=wide   force the phone layout (one column, scrolling) or the
+                1920x1080 one; by default a window under 1100 px wide gets the phone layout
+-->
+<style>
+  :root {
+    --bg: #0d1f17;
+    --felt: #145a32;
+    --felt-dark: #0e4426;
+    --panel: #10261b;
+    --ink: #f2f5f3;
+    --muted: #a9c2b4;
+    --line: #2a4b3a;
+    --home: #4aa3ff;
+    --away: #ff8a5c;
+    --red: #e23b3b;
+    --black: #111;
+    --card: #fbfbf7;
+    /* The four suit colours, for anything on a
+       white card or hand. */
+    --suit-S: #000080;
+    --suit-H: #cc0000;
+    --suit-D: #ff8c00;
+    --suit-C: #228b22;
+    /* The same four hues lightened for text on the dark felt and panels, where navy and green
+       would vanish. */
+    --suit-S-dark: #8fb0ff;
+    --suit-H-dark: #ff6b6b;
+    --suit-D-dark: #ffad4d;
+    --suit-C-dark: #5fd36a;
+    --act: #ffd84a;
+  /* Vulnerability, as on a bridge table: red vulnerable, white not -- both marked, never "absent = not". */
+  --vul: #d32f2f;
+  --nonvul: #f2f5f3;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    overflow: hidden;
+  }
+  #app {
+    width: 1920px; height: 1080px;
+    transform-origin: 0 0;
+    display: grid;
+    grid-template-rows: 110px minmax(0, 1fr) auto;
+    grid-template-columns: 430px minmax(0, 1fr);
+    gap: 10px 14px; padding: 14px 14px 6px;
+  }
+  footer { grid-column: 1 / 3; text-align: center; color: var(--muted); font-size: 15px; }
+  footer a { color: inherit; }
+  footer a:hover { color: var(--act); }
+
+  /* ---------------------------------------------------------------- scoreboard */
+  header {
+    grid-column: 1 / 3;
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 28px;
+  }
+  .team { font-size: 40px; font-weight: 700; display: flex; align-items: center; gap: 14px; }
+  .team.home { color: var(--home); }
+  .team.away { color: var(--away); justify-content: flex-end; }
+  .team .nm { display: flex; flex-direction: column; line-height: 1.1; }
+  .team.away .nm { align-items: flex-end; }
+  .team .clock { font-size: 16px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* The build the team's servers named (GET /): small, and cut short rather than pushing the score aside. */
+  .team .ver { font-size: 13px; font-weight: 400; color: var(--muted); max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The card the team plays, above the build, linked to the convention card. */
+  .team .ver.card a { color: inherit; }
+  .team .imps { color: var(--ink); font-variant-numeric: tabular-nums; font-size: 56px; min-width: 80px; text-align: center; }
+  .mid { text-align: center; }
+  .mid .board { font-size: 30px; font-weight: 600; }
+  .mid .sub { color: var(--muted); font-size: 20px; margin-top: 4px; }
+  .live { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #2ecc71; margin-right: 8px; vertical-align: middle; }
+  .live.off { background: #888; }
+
+  /* Idle (the stream host, nothing left to play): nothing of the last match -- no teams, score or scoresheet.
+     The card has the page; the result is under Past matches. */
+  body.idle header .team { visibility: hidden; }
+  body.idle aside, body.idle #roomTabs { display: none; }
+  body.idle:not(.mobile) main { grid-column: 1 / 3; }
+
+  /* ---------------------------------------------------------------- scoresheet */
+  aside {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px; display: flex; flex-direction: column; min-height: 0;
+  }
+  aside h2 { margin: 2px 4px 10px; font-size: 22px; }
+  /* Top-aligned; scrolls when the boards outgrow it, and follows the newest board unless the viewer scrolled up. */
+  /* scrollbar-gutter: the scrollbar's width is reserved whether or not it shows, so a scoresheet that
+     starts to scroll (the standings below it take the room) does not push the IMPs column out. */
+  .sheet-wrap { overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; scrollbar-gutter: stable; }
+  table.sheet th { position: sticky; top: 0; background: var(--panel); }
+  table.sheet { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
+  table.sheet th { color: var(--muted); font-weight: 600; text-align: left; padding: 4px; border-bottom: 1px solid var(--line); }
+  table.sheet td { padding: 5px 3px; border-bottom: 1px solid #1a3528; white-space: nowrap; }
+  /* The board column gives way first, so the IMPs column is never cut by the scrollbar; an 8-digit generated number shows its last 3 digits (boardCell). */
+  table.sheet td:first-child { font-size: 13px; color: var(--muted); }
+  table.sheet th { padding: 4px 3px; }
+  table.sheet td.num, table.sheet th.num { text-align: right; }
+  /* Board number centred. Contract and NS-score columns shrink to their content (width: 1%), so each
+     score sits next to its contract and the spare width goes to the IMPs column; the open room's score
+     carries the gap before the closed room. The paddings cost ~40px: the column is 430px (was 380) so a
+     wide row (1♠XX W +1  -1120 ...) still leaves the IMPs column inside the panel. */
+  table.sheet td:first-child, table.sheet th:first-child { text-align: center; width: 1%; }
+  table.sheet .ct, table.sheet .ns { width: 1%; }
+  table.sheet .ns { padding-left: 10px; }
+  table.sheet .room-gap { padding-right: 16px; }
+  table.sheet tr.void td { color: var(--muted); font-style: italic; }
+  table.sheet tr.pending td { opacity: .6; }
+  a.hv { color: inherit; text-decoration: underline dotted rgba(255,255,255,.45); text-underline-offset: 3px; cursor: pointer; }
+  a.hv:hover { color: var(--act); }
+  .imp-home { color: var(--home); font-weight: 700; }
+  .imp-away { color: var(--away); font-weight: 700; }
+  .totals { margin-top: 10px; padding-top: 8px; border-top: 2px solid var(--line); display: flex; justify-content: space-between; font-size: 20px; font-weight: 700; }
+  /* The event's standings during play, under the scoresheet . */
+  #miniStand:empty { display: none; }
+  #miniStand { margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--line); flex: none; }
+  #miniStand .st-head { font-size: 16px; margin: 0 4px 4px; text-align: left; }
+  table.st.mini { width: 100%; font-size: 15px; }
+  table.st.mini th { font-size: 12px; padding: 1px 4px 3px; }
+  table.st.mini td { padding: 1px 4px; }
+  table.st.mini.many { font-size: 13px; }
+  table.st.mini.many td { padding: 0 4px; }
+
+  /* ---------------------------------------------------------------- tables */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; min-height: 0; min-width: 0; }
+  main.single { grid-template-columns: minmax(0, 1fr); }
+  .room {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden;
+  }
+  .room-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 16px 6px; }
+  /* Each side's clock in this room, as the robots are sent it: this board and the session, against the time control. */
+  .room-top .clocks { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; padding: 0 16px 6px; margin-top: -4px; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .room-top .clocks .h { color: var(--home); font-weight: 600; }
+  .room-top .clocks .a { color: var(--away); font-weight: 600; }
+  .room-top .clocks .over, .team .clock.over { color: var(--red); font-weight: 600; }
+  .room-head .name { font-size: 24px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+  .room-head .info { color: var(--muted); font-size: 18px; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .compass {
+    position: relative; margin: 0 12px; border-radius: 10px;
+    background: radial-gradient(ellipse at center, var(--felt) 0%, var(--felt-dark) 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr 1.2fr 1fr;
+    min-height: 0;
+  }
+  .seat { padding: 8px 12px; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .seat.N { grid-column: 2; grid-row: 1; align-items: center; }
+  .seat.S { grid-column: 2; grid-row: 3; align-items: center; }
+  .seat.W { grid-column: 1; grid-row: 2; align-items: flex-start; }
+  .seat.E { grid-column: 3; grid-row: 2; align-items: flex-end; }
+  .who { font-size: 16px; font-weight: 700; padding: 2px 10px; border-radius: 999px; margin-bottom: 6px; display: inline-flex; gap: 6px; align-items: center; background: rgba(0,0,0,.35); border: 2px solid transparent; }
+  /* One line always: a label that wrapped when the timer appeared pushed the hand down at every turn. */
+  .who { white-space: nowrap; max-width: 100%; flex-wrap: nowrap; }
+  .who .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .who .tag, .who .clock { flex-shrink: 0; }
+  .who.home { color: var(--home); }
+  .who.away { color: var(--away); }
+  .who.act { border-color: var(--act); box-shadow: 0 0 12px rgba(255,216,74,.6); }
+  .who .clock { color: var(--act); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .who .tag { color: var(--muted); font-weight: 600; font-size: 13px; }
+  /* A hand is a white card, so the site's own suit colours read on it as they do on the site. */
+  .hand { font-size: 21px; line-height: 1.28; font-weight: 600; color: #1b1b1b; background: var(--card);
+          border-radius: 9px; padding: 5px 12px 6px 9px; box-shadow: 0 2px 6px rgba(0,0,0,.4); min-width: 172px; }
+  .hand .row { white-space: nowrap; }
+  .hand .sym { display: inline-block; width: 24px; text-align: center; font-weight: 700; }
+  .hand .backs { color: #6b7a72; font-size: 16px; }
+  .hand .gone { color: #b9c2bd; font-weight: 400; }
+  .s-S { color: var(--suit-S-dark); }
+  .s-H { color: var(--suit-H-dark); }
+  .s-D { color: var(--suit-D-dark); }
+  .s-C { color: var(--suit-C-dark); }
+  .hand .s-S, .tc.s-S { color: var(--suit-S); }
+  .hand .s-H, .tc.s-H { color: var(--suit-H); }
+  .hand .s-D, .tc.s-D { color: var(--suit-D); }
+  .hand .s-C, .tc.s-C { color: var(--suit-C); }
+
+  .center { grid-column: 2; grid-row: 2; position: relative; }
+  .trick { position: absolute; inset: 6px; }
+  .tc { position: absolute; width: 58px; height: 80px; background: var(--card); border-radius: 7px;
+        box-shadow: 0 2px 6px rgba(0,0,0,.45); display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font-weight: 800; font-size: 26px; line-height: 1; }
+  .tc .r { font-size: 26px; }
+  .tc .u { font-size: 28px; }
+
+  .tc.win { outline: 3px solid var(--act); }
+  /* A replayed card's thinking time (the PBN's [PlayTimeTable]), on the card's bottom edge; red from SLOW_CARD_SECONDS. */
+  .tc .tt { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); padding: 2px 5px; border-radius: 8px;
+            background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+            font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  .tc .tt.slow { background: var(--red); color: #fff; }
+  .tc.N { left: calc(50% - 29px); top: 0; }
+  .tc.S { left: calc(50% - 29px); bottom: 0; }
+  .tc.W { left: 4%; top: calc(50% - 40px); }
+  .tc.E { right: 4%; top: calc(50% - 40px); }
+  /* The contract and the trick count: in the top-left corner, clear of the trick in the middle. */
+  .compass .info { grid-column: 1; grid-row: 1; position: relative; min-height: 0; }
+  .contract { position: absolute; left: 12px; top: 10px; text-align: left; pointer-events: none; white-space: nowrap; }
+  .contract .c { display: inline-block; }
+  body.mobile .contract { left: 5px; top: 4px; }
+  .contract .c { font-size: 26px; font-weight: 800; background: rgba(0,0,0,.45); padding: 2px 10px; border-radius: 8px; }
+  .contract .t { font-size: 15px; color: var(--muted); margin-top: 4px; }
+  /* The other room's result on this board, when that room is ahead: the TOP-RIGHT corner. */
+  .compass .other { grid-column: 3; grid-row: 1; position: relative; min-height: 0; }
+  .other-result { position: absolute; right: 12px; top: 10px; text-align: right; pointer-events: none; white-space: nowrap; }
+  .other-result .l { font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+  .other-result .c { display: inline-block; font-size: 22px; font-weight: 800; background: rgba(0,0,0,.45); padding: 2px 10px; border-radius: 8px; }
+  .other-result .t { font-size: 15px; color: var(--muted); margin-top: 4px; }
+  body.mobile .other-result { right: 5px; top: 4px; }
+  body.mobile .other-result .l { font-size: 9px; }
+  body.mobile .other-result .c { font-size: 13px; padding: 1px 5px; }
+  body.mobile .other-result .t { font-size: 10px; }
+  .result-banner { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(0,0,0,.72);
+                   padding: 10px 18px; border-radius: 12px; text-align: center; border: 2px solid var(--act); white-space: nowrap; }
+  .result-banner .c { font-size: 28px; font-weight: 800; }
+  .result-banner .sc { font-size: 20px; color: var(--muted); }
+  /* "Match paused": the match is held between boards (Match Control's Pause). A popup, not a status
+     line, so nobody takes a quiet table for a stalled stream. Closable; the next pause shows it again. */
+  #pausePop { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 50;
+              background: rgba(0,0,0,.86); border: 2px solid var(--act); border-radius: 14px;
+              padding: 18px 28px 16px; text-align: center; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  #pausePop[hidden] { display: none; }
+  #pausePop .t { font-size: 26px; font-weight: 800; color: var(--act); letter-spacing: .04em; }
+  #pausePop .d { font-size: 15px; color: var(--muted); margin-top: 6px; }
+  #pausePop button { position: absolute; top: 4px; right: 8px; background: none; border: 0; color: var(--muted);
+                     font-size: 20px; cursor: pointer; line-height: 1; }
+  body.mobile #pausePop { padding: 12px 16px; }
+  body.mobile #pausePop .t { font-size: 18px; }
+
+  /* A FIXED height: the auction growing a row must not shrink the table above it, or every hand
+     and the trick jump on each new round of bidding. Seven rows show; a longer auction keeps
+     its latest rows in view. */
+  .auction { padding: 8px 14px 12px; height: 262px; display: flex; flex-direction: column; }
+  .bids-body { height: 196px; overflow: hidden; }
+  table.bids { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 19px; font-weight: 700; }
+  table.bids th { font-size: 14px; color: var(--muted); padding: 2px 0 4px; text-align: center; }
+  table.bids th.home { color: var(--home); } table.bids th.away { color: var(--away); }
+  /* The seat heading keeps its team colour; the bar under it is the vulnerability. */
+  table.bids th .vb { display: inline-block; padding: 0 6px 2px; border-bottom: 4px solid var(--nonvul); border-radius: 2px; }
+  table.bids th.vul .vb { border-bottom-color: var(--vul); }
+  /* The seat name in a seat's label: red vulnerable, white not; the player's name keeps the team colour. */
+  .who .sn { padding: 0 6px; border-radius: 5px; font-weight: 800; background: var(--nonvul); color: #1b1b1b; }
+  .who .sn.vul { background: var(--vul); color: #fff; }
+  table.bids td { text-align: center; padding: 1px 0; height: 26px; }
+  table.bids td.explained { cursor: help; }
+  /* A call's thinking time, after the call (cardTimes switch, like the cards' .tt). */
+  table.bids td .ct { margin-left: 4px; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  table.bids td .ct.slow { color: var(--red); }
+  table.bids td.explained:hover { background: rgba(255,255,255,.08); border-radius: 6px; }
+  /* The meaning of a call, on hover. Outside #app (which is scaled) and outside the auction box
+     (which clips), so it is one element placed by script. */
+  #tip { position: fixed; z-index: 10; display: none; max-width: 420px; padding: 8px 12px; border-radius: 8px;
+         background: #0b1611; border: 1px solid var(--act); color: var(--ink); font-size: 16px; line-height: 1.35;
+         box-shadow: 0 4px 16px rgba(0,0,0,.5); pointer-events: none; }
+  table.bids td.last .mark { display: inline-block; padding: 0 8px; border: 2px solid var(--act); border-radius: 6px; line-height: 1.2; }
+  /* Neutral on purpose: with four suit colours, a green Pass reads as a club and a blue XX as a spade. */
+  .call-pass { color: #b9c9c0; font-weight: 600; }
+  .call-x, .call-xx { color: #fff; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35);
+                      border-radius: 5px; padding: 0 7px; }
+  .explain { min-height: 24px; font-size: 15px; color: var(--muted); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .explain b { color: var(--ink); }
+
+  .waiting { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 22px; height: 100%; }
+  .status-finished { color: var(--act); font-weight: 800; letter-spacing: .04em; }
+  .co { font-size: 15px; font-weight: 600; color: var(--muted); align-self: flex-end; margin-bottom: 14px; }
+  table.sheet tr.carry td { color: var(--muted); font-style: italic; }
+
+  /* A finished match: one board's two handviewers side by side, in place of the tables (boardViewHtml). */
+  .room.hv-room { display: flex; flex-direction: column; }
+  .room.hv-room .room-head { flex-wrap: wrap; row-gap: 4px; }
+  /* The handviewer keeps its own 9:8 shape and fills the rest white: the frame takes that shape. */
+  .room.hv-room iframe { flex: none; width: 100%; max-height: 100%; aspect-ratio: 9 / 8; min-height: 0; border: 0; background: #0e4426; }
+  .room.hv-room .none { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .hv-bar { display: flex; gap: 6px; align-items: center; }
+  .hv-bar .before { font-size: 15px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap;
+                    margin-right: 4px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--felt-dark); }
+  .hv-bar .before .lbl { font-weight: 600; color: var(--muted, inherit); font-size: 13px; margin-right: 4px; }
+  .hv-bar button { font: inherit; font-size: 14px; font-weight: 600; padding: 3px 10px; border-radius: 7px; cursor: pointer;
+                   border: 1px solid var(--line); background: var(--felt-dark); color: var(--ink); }
+  .hv-bar button:hover:not(:disabled) { border-color: var(--act); color: var(--act); }
+  .hv-bar button:disabled { opacity: .35; cursor: default; }
+  .hv-bar button.on { border-color: var(--act); color: var(--act); }
+  table.sheet tr.sel td { background: rgba(255, 216, 74, .14); }
+  /* A replayed room's controls, in the diagram's empty bottom-left corner. */
+  .compass .navcell { grid-column: 1; grid-row: 3; position: relative; min-height: 0; }
+  .rnav { position: absolute; left: 10px; bottom: 10px; }
+  .rnav .pos { font-size: 14px; color: var(--ink); font-weight: 600; margin: 0 0 4px 2px; font-variant-numeric: tabular-nums; }
+  .rnav .hv-bar button { padding: 2px 8px; }
+  body.mobile .rnav { left: 4px; bottom: 4px; }
+  body.mobile .rnav .pos { font-size: 11px; }
+  body.mobile .rnav .hv-bar { gap: 2px; }
+  body.mobile .rnav .hv-bar button { font-size: 11px; padding: 1px 5px; }
+  /* Double dummy: after each card of the hand to play, declarer's result against the contract. */
+  .hand sub.dd { font-size: 62%; font-weight: 700; margin-left: 1px; vertical-align: -2px; }
+  .hand sub.dd.over { color: #1e8e3e; }
+  .hand sub.dd.down { color: #c62828; }
+  .tricks .ddx { background: rgba(226, 59, 59, .45); border-radius: 3px; }
+  /* The board's DD table, once, in the Open room's top-right corner. */
+  .ddt { position: absolute; right: 10px; top: 8px; }
+  .ddt table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, .35); border-radius: 6px; }
+  .ddt th, .ddt td { padding: 1px 5px; text-align: center; }
+  .ddt th { color: var(--muted); font-weight: 600; }
+  .ddt td { color: var(--muted); }
+  .ddt td.make { color: var(--ink); font-weight: 700; }
+  .ddt.wait { color: var(--muted); font-size: 13px; }
+  body.mobile .ddt { right: 3px; top: 3px; }
+  body.mobile .ddt table { font-size: 10px; }
+  body.mobile .ddt th, body.mobile .ddt td { padding: 0 2px; }
+  .room-head a.bbo { margin-left: 8px; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; text-decoration: none; }
+  .room-head a.bbo:hover { color: var(--act); border-color: var(--act); }
+  .final-card .hint { margin-top: 14px; font-size: 16px; color: var(--muted); }
+  body.mobile .room.hv-room iframe { max-height: none; }
+
+  /* The end of the match: one card over the tables, impossible to miss on a stream. */
+  main { position: relative; }
+  .final { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; gap: 16px;
+           align-items: center; justify-content: center; padding: 16px;
+           background: rgba(8, 20, 14, .82); border-radius: 12px; }
+  /* The organiser's message over a finished match: its own box, so it does not read as part of the result. */
+  .notice { display: flex; align-items: center; gap: 24px; max-width: 1100px; padding: 14px 28px; border-radius: 14px;
+            background: var(--panel); border: 2px solid var(--home); flex-shrink: 0; }
+  .notice .tag { font-size: 14px; font-weight: 800; letter-spacing: .2em; color: var(--home); white-space: nowrap; }
+  .notice .text { font-size: 22px; font-weight: 600; color: var(--ink); white-space: pre-line; text-align: left; }
+  .notice a.button { white-space: nowrap; font-size: 18px; font-weight: 700; padding: 8px 20px; border-radius: 10px;
+                     background: var(--act); color: #10261b; text-decoration: none; }
+  .notice a.button:hover { filter: brightness(1.1); }
+  .final-card { text-align: center; padding: 36px 64px; border-radius: 18px; background: var(--panel);
+                border: 3px solid var(--act); box-shadow: 0 0 40px rgba(255,216,74,.25); }
+  .final-card .label { font-size: 26px; font-weight: 800; letter-spacing: .25em; color: var(--act); }
+  .final-card .score { font-size: 64px; font-weight: 800; margin: 14px 0 6px; font-variant-numeric: tabular-nums; }
+  .final-card .score .h { color: var(--home); } .final-card .score .a { color: var(--away); }
+  .final-card .verdict { font-size: 26px; }
+  .final-card .detail { font-size: 17px; color: var(--muted); margin-top: 8px; }
+  .final-card .times { font-variant-numeric: tabular-nums; }
+  .final-card .times .h { color: var(--home); font-weight: 600; } .final-card .times .a { color: var(--away); font-weight: 600; }
+  .final-card button { margin-top: 24px; font: inherit; font-size: 20px; font-weight: 700; padding: 10px 26px; border-radius: 10px;
+                       border: 0; background: var(--act); color: #1b1b1b; cursor: pointer; }
+  .final-card button:hover { filter: brightness(1.1); }
+  .final-card .path { margin-top: 14px; font-size: 14px; color: var(--muted); font-family: Consolas, monospace; }
+  .final-card a.button { display: inline-block; margin-top: 24px; font-size: 20px; font-weight: 700; padding: 10px 26px; border-radius: 10px;
+                         background: var(--act); color: #1b1b1b; text-decoration: none; }
+  .final-card a.button:hover { filter: brightness(1.1); }
+  .final-card .message { margin-top: 22px; font-size: 24px; font-weight: 600; color: var(--ink); white-space: pre-line; }
+  .final-card .next { margin-top: 22px; font-size: 22px; color: var(--ink); white-space: pre-line; }
+  /* An event's standings, on the cards shown between and after matches. */
+  /* The card an engine is entered with when not its default (a round robin of Match Control's). */
+  .st-card { font-size: 0.8em; opacity: 0.7; }
+  .standings { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .st-head { font-size: 20px; font-weight: 700; color: var(--act); margin-bottom: 8px; }
+  table.st { margin: 0 auto; border-collapse: collapse; font-size: 19px; font-variant-numeric: tabular-nums; text-align: left; }
+  table.st th { color: var(--muted); font-weight: 600; font-size: 14px; padding: 2px 12px 4px; border-bottom: 1px solid var(--line); }
+  table.st td { padding: 3px 12px; border-bottom: 1px solid #1a3528; }
+  table.st .num { text-align: right; }
+  table.st td.eng { font-weight: 700; }
+  table.st tr.home td.eng { color: var(--home); }
+  table.st tr.away td.eng { color: var(--away); }
+  .st-note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .final-card .title { font-size: 18px; color: var(--muted); margin-top: 4px; }
+  /* The review Match Control posts after the match (analysisHtml): the split, what stands out, both teams' figures. */
+  .final-card .analysis { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); text-align: left; max-width: 760px; margin-left: auto; margin-right: auto; }
+  .final-card .analysis.pending { text-align: center; color: var(--muted); font-size: 17px; }
+  .final-card .analysis .an-split { text-align: center; font-size: 20px; }
+  .final-card .analysis .an-split b { font-variant-numeric: tabular-nums; }
+  .final-card .analysis .an-sub { text-align: center; font-size: 14px; color: var(--muted); margin-top: 2px; }
+  .final-card .analysis li .an-sub { text-align: left; }
+  .final-card .analysis ul { margin: 10px 0 6px; padding-left: 22px; font-size: 16px; line-height: 1.35; }
+  .final-card .analysis table { margin: 8px auto 0; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .final-card .analysis th, .final-card .analysis td { padding: 2px 12px; text-align: right; }
+  .final-card .analysis th:first-child, .final-card .analysis td:first-child { text-align: left; color: var(--muted); font-weight: 400; }
+  .final-card .analysis th.h { color: var(--home); } .final-card .analysis th.a { color: var(--away); }
+  .final-card { max-height: 100%; min-height: 0; overflow-y: auto; }
+  /* A big field (a round robin of all the robots) must still fit the 1080 canvas. */
+  table.st.many { font-size: 15px; }
+  table.st.many td { padding: 1px 10px; }
+  .final-card:has(table.st.many) { padding: 22px 48px; }
+  .final-card:has(table.st.many) .score { font-size: 44px !important; margin: 8px 0 4px; }
+  .final-card:has(table.st.many) .standings { margin-top: 12px; padding-top: 10px; }
+  .final-card:has(table.st.many) button, .final-card:has(table.st.many) a.button { margin-top: 12px; padding: 6px 20px; font-size: 17px; }
+
+  /* ---------------------------------------------------------------- phone
+     One column that scrolls: scoreboard, the tables one under the other, the scoresheet, the
+     footer. No scaling -- the 1920x1080 canvas shrunk to a phone is unreadable. */
+  body.mobile { overflow: auto; height: auto; }
+  body.mobile #app { width: 100%; height: auto; transform: none !important; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  body.mobile header { order: 0; padding: 6px 10px; }
+  body.mobile main { order: 1; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  body.mobile aside { order: 2; }
+  body.mobile footer { order: 3; font-size: 12px; padding: 4px 0 8px; }
+  body.mobile .team { font-size: 17px; gap: 4px; flex-wrap: wrap; }
+  body.mobile .team .imps { font-size: 28px; min-width: 0; }
+  body.mobile .team .clock { font-size: 10px; }
+  body.mobile .co { font-size: 11px; margin: 0; align-self: center; }
+  body.mobile .mid .board { font-size: 15px; }
+  body.mobile .mid .sub { font-size: 12px; }
+  body.mobile .live { width: 8px; height: 8px; margin-right: 4px; }
+  body.mobile .room-head { padding: 6px 10px 4px; }
+  body.mobile .room-head .name { font-size: 16px; }
+  body.mobile .room-head .info { font-size: 12px; }
+  body.mobile .room-top .clocks { font-size: 10px; padding: 0 10px 4px; }
+  body.mobile .compass { margin: 0 6px; grid-template-rows: auto minmax(150px, auto) auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); }
+  body.mobile .seat { padding: 4px; }
+  body.mobile .who { font-size: 10px; padding: 1px 5px; margin-bottom: 3px; gap: 3px; flex-wrap: nowrap; justify-content: center; }
+  body.mobile .who .tag { font-size: 9px; }
+  body.mobile .hand { font-size: 12px; line-height: 1.3; min-width: 0; max-width: 100%; padding: 3px 5px; border-radius: 6px; }
+  body.mobile .hand .row { white-space: normal; }
+  body.mobile .hand .sym { width: 12px; }
+  body.mobile .hand .backs { font-size: 11px; }
+  body.mobile .tc { width: 30px; height: 42px; font-size: 15px; border-radius: 5px; }
+  body.mobile .tc .r, body.mobile .tc .u { font-size: 15px; }
+  body.mobile .tc .tt { bottom: -7px; padding: 1px 3px; font-size: 10px; }
+  body.mobile .tc.N, body.mobile .tc.S { left: calc(50% - 15px); }
+  body.mobile .tc.W, body.mobile .tc.E { top: calc(50% - 21px); }
+  body.mobile .tc.W { left: 0; } body.mobile .tc.E { right: 0; }
+  body.mobile .contract .c { font-size: 14px; padding: 1px 5px; }
+  body.mobile .contract .t { font-size: 10px; }
+  body.mobile .result-banner { padding: 5px 7px; white-space: normal; border-width: 1px; }
+  body.mobile .result-banner .c { font-size: 14px; }
+  body.mobile .result-banner .sc { font-size: 11px; }
+  body.mobile .auction { height: auto; padding: 6px 8px 8px; }
+  /* Sized to the auction: on a phone a growing auction moves only what is below it, not the table. */
+  body.mobile .bids-body { height: auto; max-height: 125px; overflow-y: auto; }
+  body.mobile table.bids { font-size: 14px; }
+  body.mobile table.bids th { font-size: 11px; }
+  body.mobile table.bids td { height: 19px; }
+  body.mobile table.bids td .ct { margin-left: 2px; font-size: 9px; }
+  body.mobile .explain { font-size: 12px; white-space: normal; min-height: 16px; }
+  body.mobile aside h2 { font-size: 16px; }
+  body.mobile table.sheet { font-size: 12px; }
+  body.mobile table.sheet td, body.mobile table.sheet th { padding: 3px 2px; }
+  body.mobile .totals { font-size: 15px; }
+  /* On a phone the card is not laid over the tables (it would cover them and spill past them as the
+     standings grow): it sits above them, in the flow. */
+  body.mobile .final { position: static; order: -1; background: none; padding: 0; }
+  body.mobile .final-card, body.mobile .final-card:has(table.st.many) { padding: 16px 14px; border-width: 2px; max-width: 100%; }
+  body.mobile .final-card .label { font-size: 14px; letter-spacing: .15em; }
+  body.mobile .final-card .score, body.mobile .final-card:has(table.st.many) .score { font-size: 26px !important; }
+  body.mobile .final-card .verdict { font-size: 16px; }
+  body.mobile .final-card .detail, body.mobile .final-card .when { font-size: 12px; }
+  body.mobile .final-card .next { font-size: 15px; }
+  body.mobile .final-card .message { font-size: 17px; }
+  body.mobile .notice { flex-direction: column; gap: 10px; padding: 12px 14px; max-width: 100%; }
+  body.mobile .notice .text { font-size: 16px; text-align: center; }
+  body.mobile .notice a.button { font-size: 15px; padding: 6px 14px; }
+  body.mobile .final-card button, body.mobile .final-card a.button { font-size: 15px; padding: 8px 16px; margin-top: 14px; }
+  body.mobile .final-card .path { font-size: 11px; word-break: break-all; }
+  body.mobile #tip { max-width: 85vw; font-size: 14px; }
+  body.mobile .st-head { font-size: 14px; }
+  body.mobile table.st { font-size: 13px; }
+  body.mobile table.st th { font-size: 10px; padding: 2px 5px; }
+  body.mobile table.st td { padding: 2px 5px; }
+  body.mobile .final-card .title { font-size: 13px; }
+  body.mobile .final-card .analysis .an-split { font-size: 15px; }
+  body.mobile .final-card .analysis ul { font-size: 12px; }
+  body.mobile .final-card .analysis table { font-size: 12px; }
+  body.mobile .final-card .analysis th, body.mobile .final-card .analysis td { padding: 1px 6px; }
+  /* One table at a time on a phone: two tables, the scoresheet and the standings one under the other
+     were ~2,150 px of scrolling. The tabs follow the room still playing until the viewer picks one. */
+  #roomTabs { display: none; }
+  body.mobile #roomTabs:not(:empty) { order: 1; display: flex; gap: 6px; }
+  #roomTabs button { flex: 1; font: inherit; font-size: 14px; font-weight: 700; padding: 6px 8px; border-radius: 9px; cursor: pointer;
+                     background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  #roomTabs button.on { color: var(--ink); border-color: var(--act); }
+  #roomTabs button .st { font-weight: 500; font-size: 12px; margin-left: 4px; }
+  body.mobile main[data-show="Open"] .room[data-room="Closed"],
+  body.mobile main[data-show="Closed"] .room[data-room="Open"] { display: none; }
+  body.mobile #miniStand summary { cursor: pointer; }
+
+  /* Web: one table only. The button shows while the pointer is over the room's heading, so OBS
+     (no pointer) never puts it on the stream. The other table is only hidden: the grid keeps both
+     columns, so the table shown keeps its size and place (asked for 2026-11-28). */
+  body:not(.mobile) main[data-solo="Open"] .room[data-room="Closed"],
+  body:not(.mobile) main[data-solo="Closed"] .room[data-room="Open"] { visibility: hidden; }
+  .room-head .solo { margin: 0 auto 0 14px; font: inherit; font-size: 14px; font-weight: 600; padding: 2px 10px; border-radius: 7px;
+                     background: transparent; color: var(--muted); border: 1px solid var(--line); cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .room-head:hover .solo, .room-head .solo:focus-visible { opacity: 1; }
+  .room-head .solo:hover { color: var(--ink); border-color: var(--act); }
+  body.mobile .room-head .solo { display: none; }
+
+  /* The play so far, in the diagram's empty BOTTOM-RIGHT corner, anchored to the corner: the box
+     grows upward from it and, once it fills the corner, only its rows scroll (latest trick kept in
+     view) -- it never moves a hand. The header is a table of its own above the scrolling rows, as
+     the auction's is: a sticky header inside a collapsed-border table let scrolled rows show through
+     above it. Every column has a FIXED width, so a 10, a winner's bold or its bullet cannot widen a
+     column as the first tricks arrive. */
+  .compass .corner { grid-column: 3; grid-row: 3; position: relative; min-height: 0; }
+  .tricks { position: absolute; top: 6px; left: 0; bottom: 8px; right: 10px; overflow: hidden;
+            display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; }
+  .tricks .box { display: flex; flex-direction: column; max-height: 100%; min-height: 0; overflow: hidden;
+                 background: rgba(0,0,0,.32); border-radius: 8px; }
+  .tricks .body { overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: none; }
+  .tricks .body::-webkit-scrollbar { display: none; }
+  .tricks table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 14.6em;
+                  font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tricks col.n { width: 1.8em; }
+  .tricks col.c { width: 3.2em; }
+  .tricks table.head { background: #0b2a19; }
+  .tricks th { color: var(--muted); font-size: 12px; font-weight: 600; padding: 2px 0; text-align: center; overflow: hidden; }
+  .tricks td { padding: 0 0 0 .3em; white-space: nowrap; overflow: hidden; }
+  .tricks td.n { color: var(--muted); font-size: 12px; text-align: right; padding: 0 .35em 0 0; }
+  .tricks .lead { text-decoration: underline; text-underline-offset: 3px; }
+  .tricks .won { font-weight: 900; }
+  .tricks .won::after { content: "\2022"; color: var(--act); margin-left: 1px; }
+  body.mobile .tricks { top: 2px; right: 4px; bottom: 4px; }
+  body.mobile .tricks .box { border-radius: 5px; }
+  body.mobile .tricks table { font-size: 10px; width: 11.4em; }
+  body.mobile .tricks col.n { width: 1.4em; }
+  body.mobile .tricks col.c { width: 2.5em; }
+  body.mobile .tricks td { padding: 0 0 0 .15em; }
+  body.mobile .tricks td.n { padding: 0 .25em 0 0; }
+  body.mobile .tricks th { font-size: 9px; padding: 1px 0; }
+  body.mobile .tricks td.n { font-size: 9px; }
+
+  /* A robot of the event's standings, clicked: its matches, and each match's boards. A layer of its
+     own over the page, outside the scaled canvas, so it reads at the browser's own size on any
+     screen; the address (#robot=..., #match=...) makes it shareable and the Back button closes it. */
+  [data-robot] { cursor: pointer; }
+  [data-robot]:hover { text-decoration: underline; }
+  #rv { display: none; position: fixed; inset: 0; z-index: 50; background: rgba(5, 14, 10, .78); overflow-y: auto; }
+  #rv.open { display: block; }
+  #rv .pane { max-width: 980px; margin: 32px auto; padding: 20px 26px 26px; background: var(--panel); border: 1px solid var(--line);
+              border-radius: 14px; color: var(--ink); font-size: 16px; }
+  #rv .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  #rv h2 { margin: 0; font-size: 26px; }
+  #rv .close, #rv .back { margin-left: auto; font: inherit; font-size: 15px; padding: 5px 14px; border-radius: 8px; cursor: pointer;
+                          background: transparent; color: var(--muted); border: 1px solid var(--line); text-decoration: none; }
+  #rv .back { margin-left: 0; }
+  #rv .close:hover, #rv .back:hover { color: var(--ink); border-color: var(--act); }
+  #rv .sum { color: var(--muted); margin: 6px 0 14px; }
+  #rv .sum b { color: var(--ink); }
+  #rv a { color: var(--act); }
+  #rv a.dl { display: inline-block; margin: 0 0 14px; padding: 6px 14px; border-radius: 8px; background: var(--act); color: #1b1b1b;
+             font-weight: 700; text-decoration: none; }
+  #rv table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #rv th { text-align: left; color: var(--muted); font-weight: 600; font-size: 13px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  #rv td { padding: 5px 8px; border-bottom: 1px solid #1a3528; }
+  #rv .num { text-align: right; }
+  #rv .win { color: #7ee08a; } #rv .loss { color: #ff8f8f; }
+  #rv .todo { color: var(--muted); margin-top: 14px; }
+  #rv .note { color: var(--muted); font-size: 13px; margin-top: 12px; }
+  #rv td a.hv { color: var(--ink); text-decoration: none; }
+  #rv td a.hv:hover { text-decoration: underline; color: var(--act); }
+  #rv .s-S { color: var(--suit-S-dark); } #rv .s-H { color: var(--suit-H-dark); }
+  #rv .s-D { color: var(--suit-D-dark); } #rv .s-C { color: var(--suit-C-dark); }
+  body.mobile #rv .pane { margin: 0; border-radius: 0; padding: 12px 10px 20px; font-size: 14px; min-height: 100%; }
+  body.mobile #rv h2 { font-size: 20px; }
+  body.mobile #rv td, body.mobile #rv th { padding: 4px 3px; }
+  body.mobile #rv .hide-m { display: none; }
+
+  /* ---------------------------------------------------------------- phone, tidied (2026-11-28)
+     The scoreboard was three columns: the build string, the clocks and the event title wrapped
+     the middle into a tall column and pushed the away team past the right edge, so the whole
+     page scrolled sideways. On a phone it is two rows: both teams with their scores on the
+     first, the board and deal on the second; the build, the title and the rooms' own clock
+     lines are left out (the team clocks stay). */
+  body.mobile #app { overflow-x: hidden; }
+  body.mobile #app > * { min-width: 0; }
+  body.mobile header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "home away" "mid mid";
+                       column-gap: 10px; row-gap: 2px; padding: 6px 10px; }
+  body.mobile .team.home { grid-area: home; }
+  body.mobile .team.away { grid-area: away; }
+  body.mobile .mid { grid-area: mid; min-width: 0; }
+  body.mobile .team { flex-wrap: nowrap; gap: 6px; min-width: 0; }
+  body.mobile .team .nm { min-width: 0; }
+  body.mobile .team .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.mobile .team .ver { display: none; }
+  body.mobile .team .imps { flex-shrink: 0; }
+  body.mobile .co:empty { display: none; }
+  body.mobile .mid .board, body.mobile .mid .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.mobile .room-top .clocks { display: none; }
+  body.mobile .hand { font-size: 13px; }
+  body.mobile .hand .sym { width: 13px; }
+  /* The table never grows past this width: on a tablet or a phone turned sideways it was the
+     whole window wide, hands far apart and the felt mostly empty. */
+  body.mobile .compass { width: calc(100% - 12px); max-width: 520px; justify-self: center; }
+  /* Sideways: the table keeps that fixed width on the left and the auction sits beside it, so
+     the board fits the short screen instead of the auction running off the bottom. */
+  @media (orientation: landscape) {
+    body.mobile .room { grid-template-columns: minmax(0, 520px) minmax(0, 1fr); grid-template-rows: auto auto; }
+    body.mobile .room-top, body.mobile .room > .room-head { grid-column: 1 / 3; }
+    body.mobile .compass { grid-column: 1; grid-row: 2; width: auto; max-width: none; margin: 0 0 8px 6px; justify-self: stretch; }
+    body.mobile .auction { grid-column: 2; grid-row: 2; padding-top: 0; }
+    body.mobile .bids-body { max-height: 190px; }
+    body.mobile main, body.mobile #roomTabs, body.mobile header, body.mobile aside { width: 100%; max-width: 900px; align-self: center; }
+    /* A sideways phone is ~390 px tall: everything above the table gets one short line, so the
+       scoreboard, the tabs and the whole table fit on the screen together. */
+    body.mobile #app { gap: 4px; padding: 4px 8px; }
+    body.mobile header { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: "home mid away"; padding: 2px 10px; }
+    body.mobile .mid .sub { display: none; }
+    body.mobile .team .imps { font-size: 24px; }
+    body.mobile #roomTabs button { padding: 3px 8px; font-size: 13px; }
+    /* The room's heading repeats the tab and the scoreboard, unless the rooms are on different
+       boards: then it is the only place that names this room's board, and it stays (one line). */
+    body.mobile .room-top .room-head { display: none; }
+    body.mobile main.apart .room-top .room-head { display: flex; padding: 2px 10px 0; }
+    body.mobile main.apart .room-head .name { font-size: 13px; }
+    body.mobile .compass { grid-template-rows: auto minmax(100px, auto) auto; margin-top: 6px; }
+    body.mobile .seat { padding: 2px 4px; }
+    body.mobile .who { margin-bottom: 2px; }
+    body.mobile .hand { line-height: 1.18; }
+  }
+  body.mobile .room.replay .room-top .clocks { display: flex !important; font-size: 13px; }
+  body.mobile .room.replay .room-top .room-head { display: flex !important; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div id="pausePop" role="status" aria-live="polite" hidden>
+  <button type="button" id="pauseClose" aria-label="Close">&times;</button>
+  <div class="t">MATCH PAUSED</div>
+  <div class="d" id="pauseText"></div>
+</div>
+<div id="app">
+  <header>
+    <div class="team home"><span class="nm"><span id="homeName">Home</span><span class="ver card" id="homeCard" hidden></span><span class="ver" id="homeVer" hidden></span><span class="clock" id="homeClock"></span></span><span class="imps" id="homeImps">0</span><span class="co" id="homeCo"></span></div>
+    <div class="mid">
+      <div class="board"><span class="live off" id="live"></span><span id="boardLine">Waiting for the match...</span></div>
+      <div class="sub" id="subLine"></div>
+    </div>
+    <div class="team away"><span class="co" id="awayCo"></span><span class="imps" id="awayImps">0</span><span class="nm"><span id="awayName">Away</span><span class="ver card" id="awayCard" hidden></span><span class="ver" id="awayVer" hidden></span><span class="clock" id="awayClock"></span></span></div>
+  </header>
+  <aside>
+    <h2 id="sheetTitle">Scoresheet</h2>
+    <div class="sheet-wrap"><table class="sheet" id="sheet"></table></div>
+    <div class="totals"><span id="totHome"></span><span id="totAway"></span></div>
+    <div id="miniStand"></div>
+  </aside>
+  <nav id="roomTabs"></nav>
+  <main id="rooms"></main>
+  <footer><span id="queuedLine" hidden></span>ABRA {{ABRA_VERSION}} &ndash; Aagaard's Bridge Robot Arena &middot; <a href="https://github.com/ThorvaldAagaard/bridge-robot-arena/blob/main/docs/SeatRobotApi.md" target="_blank" rel="noopener">Seat API for robot authors</a><span id="eventLink" hidden> &middot; <a target="_blank" rel="noopener"></a></span><span id="liveLink" hidden> &middot; <a href="../../">Live view</a></span><span id="pastLink" hidden> &middot; <a href="past/">Past matches</a></span><span id="requestLink" hidden> &middot; <a href="request">Request a match</a></span><span id="ddLink" hidden> &middot; <a href="#" data-dd-toggle></a></span><span id="timeLink" hidden> &middot; <a href="#" data-time-toggle></a></span><span id="viewers"></span><span id="ver"></span></footer>
+</div>
+<div id="rv"></div>
+<script>
+"use strict";
+const q = new URLSearchParams(location.search);
+// ?user=<Bridge Challenge username>, added by that site's links when someone is signed in: kept for the
+// match-request form (request.html, same origin), which sends it with the request. Never shown publicly.
+if (q.get("user")) { try { localStorage.setItem("brillUser", q.get("user").slice(0, 60)); } catch { } }
+// ?email=, added beside ?user=: only to prefill the request form's e-mail. Kept, then taken out of the
+// address bar so it is not copied along with a shared link.
+if (q.has("email")) {
+  try { if (q.get("email")) localStorage.setItem("brillEmail", q.get("email").slice(0, 120)); } catch { }
+  q.delete("email");
+  history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
+}
+const HIDE = q.get("hide") === "1";
+const SHOW_PLAYED = q.get("played") !== "0";
+const ONCE = q.get("once") === "1";
+// A past match (Abra.LiveHost's /past/<id>/): one state read from that folder, no stream. Every link the
+// page builds is relative, so the scoresheet's hv/BOARD/ROOM and match.pbn land on that match's routes;
+// the host's own pages are two folders up.
+const ARCHIVE = /\/past\/[^\/]+\/(index\.html)?$/.test(location.pathname);
+const HOST_ROOT = ARCHIVE ? "../../" : "";
+if (q.get("bg") === "transparent") { document.body.style.background = "transparent"; }
+
+const SUIT = { S: "♠", H: "♥", D: "♦", C: "♣", N: "NT" };
+const SEATS = ["N", "E", "S", "W"];
+const SEAT_NAME = { N: "North", E: "East", S: "South", W: "West" };
+const RANKS = "AKQJT98765432";
+let state = null, receivedAt = 0;
+
+// A phone (or any narrow window) gets the one-column layout; OBS and a desktop the scaled 1920x1080.
+function fit() {
+  const forced = parseFloat(q.get("scale"));
+  const layout = q.get("layout");
+  // The width test reads the LAYOUT viewport (clientWidth), not innerWidth: on a phone the 1920-px
+  // wide canvas makes the browser zoom out to fit it, and innerWidth then reports the zoomed-out
+  // width (1560 on a 390-px iPhone) -- so the page judged itself not a phone and stayed wide.
+  const width = Math.min(innerWidth, document.documentElement.clientWidth || innerWidth);
+  const mobile = layout === "mobile" || (layout !== "wide" && !(forced > 0) && width < 1100);
+  document.body.classList.toggle("mobile", mobile);
+  const s = forced > 0 ? forced : Math.min(innerWidth / 1920, innerHeight / 1080);
+  // Centre the scaled canvas: a window wider (or taller) than 16:9 otherwise leaves all the spare room
+  // on the right (or bottom), and the centred header and footer sit visibly off the window's middle.
+  const dx = Math.max(0, (innerWidth - 1920 * s) / 2), dy = Math.max(0, (innerHeight - 1080 * s) / 2);
+  document.getElementById("app").style.transform = mobile ? "none" : `translate(${dx}px, ${dy}px) scale(${s})`;
+}
+addEventListener("resize", fit); fit();
+
+// Sets innerHTML only when the markup actually changed. A state arrives on every card in either
+// room, and re-parsing an unchanged scoresheet / standings / table each time (plus the relayout of
+// the scaled 1920x1080 page) is what kept a viewer's CPU busy for a whole match.
+const lastHtml = new WeakMap();
+function setHtml(el, html) {
+  if (lastHtml.get(el) === html) return false;
+  el.innerHTML = html;
+  lastHtml.set(el, html);
+  return true;
+}
+
+function esc(t) { return String(t ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function rankText(r) { return r === "T" ? "10" : r; }
+function suitSpan(s) { return `<span class="s-${s}">${SUIT[s]}</span>`; }
+
+function callHtml(raw) {
+  const c = String(raw).trim().toUpperCase();
+  if (c === "P" || c === "PASS") return `<span class="call-pass">Pass</span>`;
+  if (c === "X" || c === "D" || c === "DBL") return `<span class="call-x">X</span>`;
+  if (c === "XX" || c === "R" || c === "RDBL") return `<span class="call-xx">XX</span>`;
+  const m = c.match(/^([1-7])(NT|N|S|H|D|C)$/);
+  if (!m) return esc(raw);
+  const s = m[2] === "NT" ? "N" : m[2];
+  return s === "N" ? `${m[1]}NT` : `${m[1]}${suitSpan(s)}`;
+}
+
+function contractHtml(c) {
+  if (!c) return "Passed out";
+  const strain = c.strain === "N" ? "NT" : suitSpan(c.strain);
+  return `${c.level}${strain}${c.doubled || ""} ${c.declarer}`;
+}
+function resultText(r) {
+  if (!r || !r.contract) return "Passed out";
+  const over = r.tricks - (r.contract.level + 6);
+  return over === 0 ? "=" : (over > 0 ? `+${over}` : `${over}`);
+}
+// The two tables are on DIFFERENT boards, which happens under SeatMatch --independent-rooms (in
+// lockstep both rooms start each board together).
+function roomsApart(s) {
+  const o = s && s.rooms && s.rooms.Open, c = s && s.rooms && s.rooms.Closed;
+  return !!(o && c && o.board !== c.board && !s.finished);
+}
+
+function vulText(v) {
+  switch ((v || "").toUpperCase()) { case "NS": return "N/S vul"; case "EW": return "E/W vul"; case "ALL": case "BOTH": return "All vul"; default: return "None vul"; }
+}
+
+function homeIsSeat(room, seat) { return room.homeSeats.includes(seat); }
+
+// Is the side holding this seat vulnerable on the room's board? ("None", "NS", "EW", "All"/"Both")
+function isVul(room, seat) {
+  switch ((room.vulnerable || "").toUpperCase()) {
+    case "ALL": case "BOTH": return true;
+    case "NS": return seat === "N" || seat === "S";
+    case "EW": return seat === "E" || seat === "W";
+    default: return false;
+  }
+}
+
+// The cards each seat has PLAYED on this room's board, so a hand can be drawn as it was dealt with
+// the played cards greyed (as TMrobo does): fast play can be followed without watching every card.
+// SeatMatch sends the whole list ("played"); an older SeatMatch does not, so the cards seen in the
+// trick and the last trick are collected here too -- complete for a viewer who was there from the lead.
+// Keyed by the MATCH as well: a tab left open across two runs (a cancelled match started again) saw
+// the first run's board under the same label, and its cards were greyed into the second run's deal --
+// hands of ~24 cards. Each run streams its own matchId; a new one drops what the last run left.
+let seenPlayed = {}, seenMatch = null;
+function playedBySeat(room) {
+  if (room.replay) {
+    const own = { N: new Set(), E: new Set(), S: new Set(), W: new Set() };
+    for (const t of room.played) own[t.seat].add(t.card);
+    return own;
+  }
+  const match = (state && state.matchId) || "";
+  if (match !== seenMatch) { seenPlayed = {}; seenMatch = match; }
+  const key = `${room.room}|${room.board}`;
+  const seen = seenPlayed[key] || (seenPlayed[key] = { N: new Set(), E: new Set(), S: new Set(), W: new Set() });
+  for (const t of [...(room.played || []), ...(room.trick || []), ...(room.lastTrick || [])]) {
+    if (seen[t.seat]) seen[t.seat].add(t.card);
+  }
+  return seen;
+}
+function handHtml(cards, seat, room) {
+  const isDummy = room.contract && room.phase !== "bidding" && seat === partnerOf(room.contract.declarer);
+  const visible = !HIDE || room.phase === "done" || (isDummy && room.cardsPlayed > 0);
+  if (!visible) return `<div class="hand"><span class="backs">${cards.length} cards</span></div>`;
+  const gone = SHOW_PLAYED ? [...playedBySeat(room)[seat]].filter(c => !cards.includes(c)) : [];
+  // When the board is over every card is gone: show the deal as dealt, nothing greyed.
+  const done = room.phase === "done";
+  const by = { S: [], H: [], D: [], C: [] };
+  for (const c of cards) by[c[0]].push({ r: c[1], gone: false });
+  for (const c of gone) by[c[0]].push({ r: c[1], gone: !done });
+  const dd = ddCards && room.dd && room.dd.seat === seat && room.contract ? room.dd : null;
+  // Against the contract, as declarer's result, no sign: green makes ("=" exactly, "1" an overtrick), red is down ("2" = two down).
+  const ddMark = (s, r) => {
+    const v = dd && dd.cards[s + r];
+    if (v == null) return "";
+    const d = v - (room.contract.level + 6);
+    const what = d === 0 ? "makes exactly" : d > 0 ? `makes with ${d} overtrick${d === 1 ? "" : "s"}` : `goes ${-d} down`;
+    return `<sub class="dd ${d < 0 ? "down" : "over"}" title="Double dummy: declarer takes ${v} tricks after this card (${what})">${d === 0 ? "=" : Math.abs(d)}</sub>`;
+  };
+  return `<div class="hand${dd ? " dd-on" : ""}">` + ["S", "H", "D", "C"].map(s => {
+    const ranks = by[s].sort((a, b) => RANKS.indexOf(a.r) - RANKS.indexOf(b.r))
+      .map(x => x.gone ? `<span class="gone">${rankText(x.r)}</span>` : rankText(x.r) + ddMark(s, x.r)).join(" ");
+    return `<div class="row"><span class="sym s-${s}">${SUIT[s]}</span>${ranks || "&mdash;"}</div>`;
+  }).join("") + `</div>`;
+}
+function partnerOf(s) { return { N: "S", S: "N", E: "W", W: "E" }[s]; }
+
+function clockText(room) {
+  if (!room.toAct || !state || ended(state)) return "";
+  const ms = (state.now - room.toActSince) + (Date.now() - receivedAt);
+  return `${Math.max(0, ms / 1000).toFixed(0)}s`;
+}
+
+function seatHtml(room, seat) {
+  const home = homeIsSeat(room, seat);
+  const act = room.toAct === seat;
+  const tags = [];
+  if (room.dealer === seat && room.phase === "bidding") tags.push("dealer");
+  if (room.contract && room.phase !== "bidding") {
+    if (room.contract.declarer === seat) tags.push("declarer");
+    else if (partnerOf(room.contract.declarer) === seat) tags.push("dummy");
+  }
+  return `<div class="seat ${seat}">
+    <div class="who ${home ? "home" : "away"} ${act ? "act" : ""}">
+      <span class="nm"><span class="sn ${isVul(room, seat) ? "vul" : ""}" title="${isVul(room, seat) ? "Vulnerable" : "Not vulnerable"}">${SEAT_NAME[seat]}</span> ${esc(room.names[seat] || "")}</span>
+      ${tags.length ? `<span class="tag">${tags.join(" ")}</span>` : ""}
+      ${act ? `<span class="clock" data-clock="1">${clockText(room)}</span>` : ""}
+    </div>
+    ${handHtml(room.hands[seat] || [], seat, room)}
+  </div>`;
+}
+
+function trickHtml(room) {
+  if (room.phase === "done") {
+    const r = room.result;
+    const sc = r ? r.nsScore : 0;
+    return `<div class="result-banner"><div class="c">${r && r.contract ? contractHtml(r.contract) + " " + resultText(r) : "Passed out"}</div>
+      <div class="sc">${r && r.contract ? `${r.tricks} tricks &middot; ` : ""}N/S ${sc > 0 ? "+" : ""}${sc}</div></div>`;
+  }
+  let html = `<div class="trick">`;
+  const complete = room.trick.length === 4;
+  for (const t of room.trick) {
+    const s = t.card[0], r = t.card[1];
+    const win = complete && room.trickWinner === t.seat;
+    html += `<div class="tc ${t.seat} s-${s} ${win ? "win" : ""}"><span class="r">${rankText(r)}</span><span class="u">${SUIT[s]}</span>${cardTimeHtml(room, t)}</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+// A card's thinking time, shown while the card lies on the table (since 2026-12-01): on a live table from the
+// card's "ms" (MatchWatchServer), on a replay from the PBN's [PlayTimeTable] (SeatMatch's DecisionTimes.cs).
+// Dummy's cards carry declarer's time -- declarer chose them. An older SeatMatch or PBN has no time on its
+// cards, and nothing is drawn. On or off per browser, like the double dummy (the "Time" switch).
+const SLOW_CARD_SECONDS = 10;
+let cardTimes = (() => { try { return localStorage.getItem("watch.cardTimes") !== "0"; } catch { return true; } })();
+function toggleCardTimes() {
+  cardTimes = !cardTimes;
+  try { localStorage.setItem("watch.cardTimes", cardTimes ? "1" : "0"); } catch { }
+  render();
+}
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-time-toggle]")) return;
+  e.preventDefault();
+  toggleCardTimes();
+});
+// The live tables' switch (the footer link) is offered only while some call or card on them carries a time.
+function liveCardsTimed(s) {
+  return Object.values(s.rooms || {}).some(r => r && [...(r.calls || []), ...(r.trick || []), ...(r.lastTrick || [])].some(t => t.ms != null));
+}
+// A call's thinking time, after the call in the auction, on the same switch as the cards: live from the
+// call's "ms" (MatchWatchServer's CallView), on a replay from the PBN's [AuctionTimeTable].
+function callTimeHtml(room, c, i) {
+  const secs = c.secs != null ? c.secs : c.ms != null ? c.ms / 1000 : null;
+  if (!cardTimes || secs == null) return "";
+  const order = ["N", "E", "S", "W"], seat = order[(order.indexOf(room.dealer) + i) % 4];
+  const slow = secs >= SLOW_CARD_SECONDS;
+  return `<span class="ct ${slow ? "slow" : ""}" title="${esc(SEAT_NAME[seat] || "")} took ${secs.toFixed(1)} s over this call">${secs.toFixed(1)}s</span>`;
+}
+function cardTimeHtml(room, t) {
+  const secs = t.secs != null ? t.secs : t.ms != null ? t.ms / 1000 : null;
+  if (!cardTimes || secs == null) return "";
+  const decl = room.contract && room.contract.declarer;
+  const who = decl && t.seat === partnerOf(decl) ? `${SEAT_NAME[decl]} (declarer, for dummy)` : SEAT_NAME[t.seat];
+  const slow = secs >= SLOW_CARD_SECONDS;
+  return `<span class="tt ${slow ? "slow" : ""}" title="${esc(who)} took ${secs.toFixed(1)} s over this card">${secs.toFixed(1)}s</span>`;
+}
+// The contract and the trick count, in the diagram's empty TOP-LEFT corner. It sat in the middle of
+// the trick until 2026-11-14, where the played cards covered it whenever the table was small.
+function contractBoxHtml(room) {
+  if (!room.contract || room.phase === "done") return "";
+  return `<div class="contract"><div class="c">${contractHtml(room.contract)}</div>
+    <div class="t">Decl ${room.declarerTricks} &middot; Def ${room.defenceTricks}</div></div>`;
+}
+
+// The play so far, trick by trick, in the diagram's empty bottom-right corner (as JOB's TableManager
+// shows it): one row per trick, the cards under N E S W, the lead underlined and the winner bold.
+// From SeatMatch's "played" list; an older SeatMatch does not send it, and the box is left out.
+function trickListHtml(room) {
+  const played = room.played || [];
+  if (!played.length || !room.contract) return "";
+  const trump = room.contract.strain;
+  const rows = [];
+  for (let i = 0; i < played.length; i += 4) {
+    const t = played.slice(i, i + 4);
+    // The winner: the highest card of the suit led, unless trumped -- then the highest trump.
+    const win = t.length < 4 ? null : t.reduce((b, c) =>
+      c.card[0] === b.card[0] ? (RANKS.indexOf(c.card[1]) < RANKS.indexOf(b.card[1]) ? c : b)
+                              : (c.card[0] === trump ? c : b));
+    const cell = {};
+    t.forEach((c, k) => {
+      const lost = room.ddLoss && room.ddLoss[i + k];
+      const cls = [`s-${c.card[0]}`, c === t[0] ? "lead" : "", c === win ? "won" : "", lost > 0 ? "ddx" : ""].join(" ");
+      const tip = lost > 0 ? ` title="Cost ${lost} trick${lost === 1 ? "" : "s"} double dummy"` : "";
+      cell[c.seat] = `<span class="${cls}"${tip}>${SUIT[c.card[0]]}${rankText(c.card[1])}</span>`;
+    });
+    rows.push(`<tr><td class="n">${i / 4 + 1}</td>${SEATS.map(s => `<td>${cell[s] || ""}</td>`).join("")}</tr>`);
+  }
+  // The same <colgroup> on both tables: with table-layout fixed it decides every column's width.
+  const cols = `<colgroup><col class="n">${SEATS.map(() => `<col class="c">`).join("")}</colgroup>`;
+  return `<div class="tricks"><div class="box">`
+    + `<table class="head">${cols}<tr><th></th>${SEATS.map(s => `<th>${s}</th>`).join("")}</tr></table>`
+    + `<div class="body"><table>${cols}${rows.join("")}</table></div>`
+    + `</div></div>`;
+}
+
+// Brill writes "meaning :: rule text"; a viewer wants the meaning. Other engines' plain text is kept.
+// What a viewer can read of an explanation. Each engine writes its own dialect:
+//   Brill  "Weak 2 S :: (HCP <= 11, S = 6, ...)"  -> the meaning before " :: "; the rule is for us
+//   BEN    "-- ; 13- HCP", "6-!H; 5+!S; 11-12 HCP" -> empty parts dropped, BBO's !S suit marks as
+//          symbols, the parts joined with commas
+// Anything else is shown as sent. Returns HTML (the suit symbols are coloured), or "" for nothing.
+function readableMeaning(t) {
+  let text = String(t || "");
+  const cut = text.indexOf(" :: ");
+  if (cut >= 0) text = text.slice(0, cut);
+  const parts = text.split(";").map(p => p.trim()).filter(p => p && !/^[-–—]+$/.test(p));
+  return parts.map(p => esc(p).replace(/!([SHDC])/gi, (_, x) => " " + suitSpan(x.toUpperCase()) + " ")
+                              .replace(/\s+/g, " ").trim())
+              .join(", ");
+}
+
+function auctionClosed(calls) {
+  const isPass = c => /^(P|PASS)$/i.test(String(c.call).trim());
+  // Four or more calls ending in three passes: either a bid followed by three passes, or a pass-out.
+  return calls.length >= 4 && calls.slice(-3).every(isPass);
+}
+
+function auctionHtml(room) {
+  // Columns W N E S, as on BBO; the first row starts at the dealer's column.
+  const order = ["W", "N", "E", "S"];
+  let html = `<table class="bids"><tr>${order.map(s => `<th class="${homeIsSeat(room, s) ? "home" : "away"}${isVul(room, s) ? " vul" : ""}"><span class="vb">${SEAT_NAME[s]}</span></th>`).join("")}</tr></table>`;
+  html += `<div class="bids-body"><table class="bids">`;
+  const cells = [];
+  for (let i = 0; i < order.indexOf(room.dealer); i++) cells.push(`<td></td>`);
+  room.calls.forEach((c, i) => {
+    const meaning = readableMeaning(c.explanation);
+    const cls = [meaning ? "explained" : "", i === room.calls.length - 1 && room.phase === "bidding" ? "last" : ""].join(" ");
+    const call = callHtml(c.call);
+    cells.push(`<td class="${cls}"${meaning ? ` data-tip="${esc(meaning)}"` : ""}>${cls.includes("last") ? `<span class="mark">${call}</span>` : call}${callTimeHtml(room, c, i)}</td>`);
+  });
+  // The room stays in "bidding" until the opening lead arrives, so ask the calls themselves whether
+  // anyone is still to call: four passes, or three passes after a bid, close the auction.
+  if (room.phase === "bidding" && !auctionClosed(room.calls)) cells.push(`<td>?</td>`);
+  for (let i = 0; i < cells.length; i += 4) html += `<tr>${cells.slice(i, i + 4).join("")}</tr>`;
+  html += `</table></div>`;
+  // The latest call that means something, for a viewer with no mouse (a stream) -- while the auction
+  // runs only: once the cards are played it describes nothing on the table. The line keeps its height.
+  const last = room.phase === "bidding" ? [...room.calls].reverse().find(c => readableMeaning(c.explanation)) : null;
+  html += `<div class="explain">${last ? `<b>${callHtml(last.call)}</b> ${readableMeaning(last.explanation)}` : ""}</div>`;
+  return html;
+}
+
+// The other room's result on THIS room's board, once the other room has finished it and this one
+// has not: in the diagram's empty TOP-RIGHT corner, so a viewer of the room behind sees what it is
+// playing against. From the other room's own "done" state while it still shows the board, else from
+// the scoresheet row once it has moved on. Duplicate matches only.
+function otherRoomResult(name, room) {
+  if (!state.duplicate || room.phase === "done") return null;
+  const otherName = name === "Open" ? "Closed" : "Open";
+  const other = state.rooms[otherName];
+  if (other && other.board === room.board) return other.phase === "done" && other.result ? { name: otherName, r: other.result } : null;
+  const row = (state.rows || []).find(x => String(x.board) === String(room.board) && !x.void);
+  // Rooms running apart: the other room may have played this board and moved on before the board is
+  // scored, so it has no row yet; SeatMatch keeps its result in roomResults until then.
+  const r = (row && row[otherName.toLowerCase()]) || state.roomResults?.[otherName]?.[room.board];
+  return r ? { name: otherName, r } : null;
+}
+function otherRoomHtml(name, room) {
+  const o = otherRoomResult(name, room);
+  if (!o) return "";
+  const r = o.r, sc = r.nsScore || 0;
+  return `<div class="other-result"><div class="l">${o.name} room</div>
+    <div class="c">${r.contract ? contractHtml(r.contract) + " " + resultText(r) : "Passed out"}</div>
+    <div class="t">N/S ${sc > 0 ? "+" : ""}${sc}</div></div>`;
+}
+
+// The live room's position as the replay reads one: the deal is what each seat holds plus what it played.
+function ddLiveRoom(room) {
+  if (!ddCards || !state.host || !state.host.dd || !room.contract || room.phase === "done" || !room.played) return room;
+  if (room.phase === "bidding" && !auctionClosed(room.calls || [])) return room;
+  ddLoad();
+  const dealt = {};
+  for (const s of SEATS) dealt[s] = [...(room.hands[s] || []), ...room.played.filter(t => t.seat === s).map(t => t.card)];
+  if (SEATS.some(s => dealt[s].length !== 13)) return room;          // hidden hands (?hide=1) or a partial state
+  const b = { contract: room.contract, hands: dealt, seq: room.played, key: `${state.matchId}|${room.room}|${room.board}` };
+  const res = ddResult(b, room.played.length);
+  return res ? Object.assign({}, room, { dd: res }) : room;
+}
+
+function roomHtml(name, room) {
+  if (room) room = ddLiveRoom(room);
+  if (!room) return `<section class="room" data-room="${name}"><div class="room-head"><span class="name">${name} room</span>${soloButton(name)}</div><div class="waiting">Waiting...</div><div></div></section>`;
+  // Every heading names its room's board. Rooms running apart (--independent-rooms) are on different
+  // boards: there the heading adds its dealer and vulnerability too, which the header then leaves out.
+  // No team: the seats name who sits where, and a team there made the heading wrap.
+  const homeLine = roomsApart(state)
+    ? `Board ${esc(room.board)} · ${SEAT_NAME[room.dealer] || room.dealer} deals, ${vulText(room.vulnerable)}`
+    : `Board ${esc(room.board)}`;
+  return `<section class="room" data-room="${name}">
+    <div class="room-top"><div class="room-head"><span class="name">${name} room</span>${soloButton(name)}<span class="info">${homeLine}</span></div>${roomClocksHtml(name, room)}</div>
+    <div class="compass">
+      <div class="corner">${trickListHtml(room)}</div>
+      <div class="info">${contractBoxHtml(room)}</div>
+      <div class="other">${otherRoomHtml(name, room)}</div>
+      ${SEATS.map(s => seatHtml(room, s)).join("")}
+      <div class="center">${trickHtml(room)}</div>
+    </div>
+    <div class="auction">${auctionHtml(room)}</div>
+  </section>`;
+}
+
+// The contract and NS-score cells of one room. `open` marks the open room's score cell, whose right
+// padding is the gap before the closed room (CSS: .room-gap).
+function roomCell(r, open) {
+  const numCls = open ? "num ns room-gap" : "num ns";
+  if (!r) return `<td class="ct"></td><td class="${numCls}"></td>`;
+  const text = r.contract ? contractHtml(r.contract) + " " + resultText(r) : "Pass";
+  const cell = r.handviewer ? `<a class="hv" href="${esc(r.handviewer)}" title="Open in the BBO handviewer">${text}</a>` : text;
+  return `<td class="ct">${cell}</td><td class="${numCls}">${r.nsScore}</td>`;
+}
+
+// An IMP figure as a scoreboard writes it: 12, 12.5.
+function imps(x) { return String(+Number(x || 0).toFixed(2)); }
+// A team entered per card is named "Robot (Card)"; where the card is shown (under the header name) or the
+// team is told apart by its colour (the scoresheet), the robot's name alone reads better.
+function bareName(name, card) { return name && card && name.endsWith(` (${card})`) ? name.slice(0, -card.length - 3) : (name || ""); }
+function totals(s) {
+  return { home: (s.homeImps || 0) + (s.carryHome || 0), away: (s.awayImps || 0) + (s.carryAway || 0),
+           carry: (s.carryHome || 0) !== 0 || (s.carryAway || 0) !== 0 };
+}
+
+// The board cell of a scoresheet row. A generated deal number (--first 90100601) is 8 digits, too
+// wide for the scoresheet column: it pushed the IMPs column out of the panel, which cut "+12" to "+".
+// Long numbers show their last three digits, unique over any 1000 consecutive boards, and the
+// full number on hover. Ordinary numbers (1..9999) are shown as they are.
+function boardCell(board) {
+  const s = String(board ?? "");
+  return /^\d{5,}$/.test(s) ? `<td title="Board ${esc(s)}">${esc(s.slice(-3))}</td>` : `<td>${esc(s)}</td>`;
+}
+
+// Boards one room has finished and the other has not: no scored row yet (that needs both rooms), but
+// the finished room's result is in roomResults until the row replaces it. Shown under the scored rows,
+// dimmed, the unfinished room's cells empty and no IMPs; they count towards no total. No data-board:
+// the side-by-side view needs both rooms.
+function pendingRowsHtml(s) {
+  const rr = s.roomResults || {};
+  const scored = new Set((s.rows || []).map(r => String(r.board)));
+  const boards = [...new Set([...Object.keys(rr.Open || {}), ...Object.keys(rr.Closed || {})])]
+    .filter(b => !scored.has(String(b)))
+    .sort((a, b) => (/^\d+$/.test(a) && /^\d+$/.test(b)) ? a - b : String(a).localeCompare(String(b)));
+  return boards.map(b => {
+    const open = rr.Open?.[b], closed = rr.Closed?.[b];
+    return `<tr class="pending" title="Board ${esc(b)}: ${open ? "closed" : "open"} room still playing">${boardCell(b)}${roomCell(open, true)}${roomCell(closed)}<td class="num"></td></tr>`;
+  }).join("");
+}
+
+function renderSheet() {
+  const s = state;
+  const t = totals(s);
+  let html = s.duplicate
+    ? `<tr><th>Bd</th><th class="ct">Open</th><th class="num ns room-gap">NS</th><th class="ct">Closed</th><th class="num ns">NS</th><th class="num">IMPs</th></tr>`
+    : `<tr><th>Bd</th><th class="ct">Result</th><th class="num ns">NS</th></tr>`;
+  if (s.duplicate && t.carry)
+    html += `<tr class="carry"><td>c/o</td><td colspan="4">Carry-over ${esc(s.home)} ${imps(s.carryHome)} &ndash; ${imps(s.carryAway)} ${esc(s.away)}</td><td class="num"></td></tr>`;
+  for (const row of s.rows) {
+    if (row.void) { html += `<tr class="void" title="${esc(row.void)}">${boardCell(row.board)}<td colspan="${s.duplicate ? 5 : 2}">void</td></tr>`; continue; }
+    const tr = `<tr data-board="${esc(row.board)}"${String(row.board) === viewBoard ? ` class="sel"` : ""}>`;
+    if (!s.duplicate) { html += `${tr}${boardCell(row.board)}${roomCell(row.open)}</tr>`; continue; }
+    const imps = row.homeImps ?? 0;
+    const impHtml = imps > 0 ? `<span class="imp-home">+${imps}</span>` : imps < 0 ? `<span class="imp-away">${imps}</span>` : "&ndash;";
+    html += `${tr}${boardCell(row.board)}${roomCell(row.open, true)}${roomCell(row.closed)}<td class="num">${impHtml}</td></tr>`;
+  }
+  if (s.duplicate) html += pendingRowsHtml(s);
+  const wrap = document.querySelector(".sheet-wrap");
+  const following = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 24;
+  if (setHtml(document.getElementById("sheet"), html) && following) wrap.scrollTop = wrap.scrollHeight;
+  // The home team's colour tells it apart once the card suffix is gone (both teams may be the same robot).
+  document.getElementById("sheetTitle").innerHTML = !s.home ? "Scoresheet" : s.duplicate
+    ? `Scoresheet (IMPs to <span style="color:var(--home)">${esc(bareName(s.home, s.homeCard))}</span>)` : "Results (one room)";
+  if (!s.home) { document.getElementById("totHome").innerHTML = document.getElementById("totAway").innerHTML = ""; return; }
+  document.getElementById("totHome").innerHTML = `<span style="color:var(--home)">${esc(bareName(s.home, s.homeCard))}</span> ${s.duplicate ? imps(t.home) : ""}`;
+  document.getElementById("totAway").innerHTML = s.duplicate ? `${imps(t.away)} <span style="color:var(--away)">${esc(bareName(s.away, s.awayCard))}</span>` : `N/S total ${s.homeScore}`;
+}
+
+// The stream host's mode: live / finished / interrupted / idle. Absent on SeatMatch's own --watch page.
+function hostMode(s) { return s.host ? s.host.mode : (s.finished ? "finished" : "live"); }
+function ended(s) { return !!s.finished || hostMode(s) === "interrupted"; }
+function whenText(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const same = d.toDateString() === new Date().toDateString();
+  return (same ? "today " : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " ")
+       + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+// m:ss, or h:mm:ss from an hour.
+function durText(ms) {
+  const sec = Math.round(ms / 1000);
+  return sec >= 3600
+    ? `${Math.floor(sec / 3600)}:${String(Math.floor(sec / 60) % 60).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`
+    : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+}
+// A team's thinking time over both rooms, and per board as one side (what the 2-minute limit is about),
+// against the time control when the match has one (timePerBoardMs, SeatMatch's --time-per-board).
+function teamClockText(ms, roomBoards, mode, limitMs) {
+  if (mode === "idle" || !roomBoards || ms == null) return "";
+  const limit = limitMs ? ` / ${Math.round(limitMs / 1000)}` : "";
+  return `⏱ ${durText(ms)} · ${Math.round(ms / 1000 / roomBoards)}${limit} s/board`;
+}
+function setTeamClock(id, ms, s, mode) {
+  const el = document.getElementById(id);
+  const over = !!s.timePerBoardMs && !!s.roomBoards && ms / s.roomBoards > s.timePerBoardMs;
+  const text = teamClockText(ms, s.roomBoards, mode, s.timePerBoardMs);
+  el.textContent = over && text ? text.replace("⏱", "⚠ ⏱") : text;
+  el.classList.toggle("over", over);
+  el.title = s.timePerBoardMs ? `Thinking time over both rooms; the time control is ${Math.round(s.timePerBoardMs / 1000)} s a board per side (sent to the robots, not enforced)` : "";
+}
+
+// One room's clocks, side by side: this board and the session, the figures every seat is sent
+// (boardTimeUsedMs / boardTimeLimitMs, sessionTimeUsedMs / sessionTimeLimitMs). "Used" counts answered
+// calls only, so the side to act does not tick here (its seat clock does). Red: over the board's limit,
+// or behind the session's pace (more than the limit a board over the boards started in this room).
+function roomClocksHtml(name, room) {
+  const s = state, c = s.clocks && s.clocks[name];
+  if (!c || !c.boards || hostMode(s) === "idle") return "";
+  const lim = s.timePerBoardMs || 0;
+  // The session: the whole match once a resumed run carried the earlier clocks in, else this run's boards.
+  const sessionLim = lim * Math.max(1, (s.boardsTotal || 0) - (s.clocksCarried ? 0 : (s.carriedBoards || 0)));
+  // No team name: the seats say who sits where, and the side's colour marks the clock.
+  const side = (team, cls, boardMs, sessionMs) => {
+    const boardOver = lim && boardMs > lim, paceOver = lim && sessionMs > lim * c.boards;
+    const board = `<span class="${boardOver ? "over" : ""}">${boardOver ? "⚠ " : ""}board ${Math.round(boardMs / 1000)}${lim ? `/${Math.round(lim / 1000)}` : ""} s</span>`;
+    const session = `<span class="${paceOver ? "over" : ""}">${paceOver ? "⚠ " : ""}match ${durText(sessionMs)}${lim ? `/${durText(sessionLim)}` : ""}</span>`;
+    const tip = `${team}: ${Math.round(boardMs / 1000)} s on this board, ${durText(sessionMs)} over ${c.boards} board${c.boards === 1 ? "" : "s"} in this room`
+      + (lim ? ` = ${Math.round(sessionMs / 1000 / c.boards)} s a board. The limit is ${Math.round(lim / 1000)} s a board, ${durText(sessionLim)} for the match (sent to the robots, not enforced).` : "");
+    return `<span title="${esc(tip)}"><span class="${cls}">⏱</span> ${board} · ${session}</span>`;
+  };
+  return `<div class="clocks">${side(s.home, "h", room.homeBoardMs || 0, c.homeMs || 0)}${side(s.away, "a", room.awayBoardMs || 0, c.awayMs || 0)}</div>`;
+}
+
+function scoreLine(s) {
+  const t = totals(s);
+  return s.duplicate
+    ? `<span class="h">${esc(s.home)}</span> ${imps(t.home)} &ndash; ${imps(t.away)} <span class="a">${esc(s.away)}</span>`
+    : `<span class="h">${esc(s.home)}</span> N/S ${s.homeScore > 0 ? "+" : ""}${s.homeScore}`;
+}
+function downloadHtml(s) {
+  const f = s.resultFile;
+  if (!f) return "";
+  if (f.url) return `<a class="button" href="${esc(f.url)}" download="${esc(f.name)}">Download ${esc(f.name)}</a>`;
+  return f.text ? `<button id="download">Download ${esc(f.name)}</button>` : "";
+}
+
+// An event's standings (Match Control posts them to the stream host before and after every match):
+// ranked by VP, then net IMPs. The two teams of the match on screen are in their colours.
+// The WBF continuous VP scale: blitz B = 15 * sqrt(boards), winner
+// 10 + 10 * (1 - tau^(3M/B)) / (1 - tau^3), loser 20 - winner, two decimals.
+function wbfVp(diff, boards) {
+  const tau = (Math.sqrt(5) - 1) / 2, m = Math.abs(diff), b = 15 * Math.sqrt(Math.max(1, boards));
+  let win = m >= b ? 20 : m === 0 ? 10 : 10 + 10 * (1 - Math.pow(tau, 3 * m / b)) / (1 - Math.pow(tau, 3));
+  win = Math.round(win * 100) / 100;
+  return diff >= 0 ? win : Math.round((20 - win) * 100) / 100;
+}
+// The match on screen has finished, but the round robin counts it only once SeatMatch has exited (after
+// its audit and package, a minute or more): until then the page adds it to the standings itself, marked
+// provisional, so the finished card never shows the table from before the match.
+// The standings row of the match's home or away team. Rows are named by entrant ("BBA (BBA-Sayc)" when a robot
+// is entered on a card of its choice, so one robot may be there twice); the scoresheet by SeatMatch's team name,
+// which Match Control sends beside the entrant as playing.homeTeam / awayTeam. Without them, the team's name.
+function entryOf(s, ev, side) {
+  const team = side === "home" ? s.home : s.away, p = ev && ev.playing;
+  if (p && (side === "home" ? p.homeTeam : p.awayTeam) === team) return side === "home" ? p.home : p.away;
+  return team;
+}
+function withFinishedMatch(s, ev) {
+  const home = entryOf(s, ev, "home"), away = entryOf(s, ev, "away");
+  const counted = (ev.results || []).some(r => r.home === home && r.away === away);
+  const boards = (s.rows || []).filter(r => !r.void && !r.carried).length + (s.carriedBoards || 0);
+  if (!s.finished || !s.duplicate || counted || ev.final || !boards || home === away) return null;
+  const diff = (s.homeImps || 0) - (s.awayImps || 0);
+  const add = { [home]: { vp: wbfVp(diff, boards), net: diff }, [away]: { vp: wbfVp(-diff, boards), net: -diff } };
+  if (!ev.standings.some(r => r.engine === home) || !ev.standings.some(r => r.engine === away)) return null;
+  const rows = ev.standings.map(r => add[r.engine]
+    ? { ...r, vp: Math.round((Number(r.vp) + add[r.engine].vp) * 100) / 100, net: r.net + add[r.engine].net, matches: r.matches + 1 }
+    : r);
+  rows.sort((x, y) => (y.matches > 0) - (x.matches > 0) || y.vp - x.vp || y.net - x.net);
+  return { rows, done: (ev.done ?? 0) + 1 };
+}
+function standingsHtml(s, mini) {
+  const ev = s.event;
+  if (!ev || !ev.standings || !ev.standings.length) return "";
+  const prov = withFinishedMatch(s, ev);
+  const standings = prov ? prov.rows : ev.standings;
+  const done = prov ? prov.done : (ev.done ?? 0), total = ev.total ?? 0;
+  const head = ev.final ? "Final standings"
+    : `Standings after ${done} of ${total} match${total === 1 ? "" : "es"}${prov ? " (provisional)" : ""}`;
+  const home = entryOf(s, ev, "home"), away = entryOf(s, ev, "away");
+  const rows = standings.map((r, i) => {
+    const cls = r.engine === home ? "home" : r.engine === away ? "away" : "";
+    // r.engine is the entrant ("BBA (BBA-Sayc)"); r.robot its robot (events from before: the robot is r.engine).
+    const name = r.robot || r.engine;
+    return `<tr class="${cls}"><td class="num">${i + 1}</td><td class="eng" data-robot="${esc(r.engine)}" title="${esc(name)}${r.card ? ` (${esc(r.card)})` : ""}: matches and boards">${esc(name)}${r.card ? ` <span class="st-card">${esc(r.card)}</span>` : ""}</td><td class="num">${Number(r.vp).toFixed(2)}</td>`
+         + `<td class="num">${r.net > 0 ? "+" : ""}${r.net}</td><td class="num">${r.matches}</td></tr>`;
+  }).join("");
+  if (mini) {
+    return `<div class="st-head">${esc(head)}</div>
+      <table class="st mini${standings.length > 8 ? " many" : ""}"><tr><th class="num">#</th><th>Robot</th><th class="num">VP</th><th class="num">Net</th><th class="num">Pld</th></tr>${rows}</table>`;
+  }
+  // The event's full results.
+  const full = ev.resultsUrl
+    ? `<a class="button" href="${esc(ev.resultsUrl)}" target="_blank" rel="noopener">Full results: cross table, timing, every board</a>` : "";
+  return `<div class="standings"><div class="st-head">${esc(head)}</div>
+    <table class="st${standings.length > 8 ? " many" : ""}"><tr><th class="num">#</th><th>Robot</th><th class="num">VP</th><th class="num">Net IMPs</th><th class="num">Played</th></tr>${rows}</table>
+    <div class="st-note">WBF victory points, 20-point scale</div>${full}</div>`;
+}
+// The match's event page (SeatMatch --watch-link): Match Control sets it on a teams tournament's match
+// to the tournament on the site -- its knockout once the round robin is over. A round robin of Match
+// Control's own has its standings above instead, so the button is left out where they are shown.
+function linkText(s) { return s.linkText || "Event standings"; }
+function eventLinkHtml(s) {
+  if (!s.link || (s.event && s.event.standings && s.event.standings.length)) return "";
+  return `<a class="button" href="${esc(s.link)}" target="_blank" rel="noopener">${esc(linkText(s))}</a>`;
+}
+// What comes next: the event's next pairing while it runs, else Match Control's next streamed match.
+function nextText(s) {
+  const ev = s.event;
+  if (ev && !ev.final && ev.next) return `Next: ${ev.next.home} vs ${ev.next.away}${ev.next.at ? ` at ${ev.next.at}` : ""}`;
+  return queuedText(s);
+}
+// The organiser's message (the host's next.txt, set from Match Control's "Live page message"): about the
+// event, what is on next, or that requests are welcome. Its own line, above what comes next.
+function messageText(s) { return (!ARCHIVE && s.host && s.host.next) || ""; }
+// Over a finished match the message gets its own box above the result card, with the way to Past matches,
+// so it is not read as something about the match that just ended.
+function noticeHtml(s) {
+  const m = messageText(s);
+  if (!m) return "";
+  return `<div class="notice"><div class="tag">NEWS</div><div class="text">${esc(m)}</div>`
+    + (s.host ? `<a class="button" href="past/">Past matches</a>` : "") + `</div>`;
+}
+function nextLinesHtml(s) {
+  const m = messageText(s), n = ARCHIVE ? "" : nextText(s);
+  return (m ? `<div class="message">${esc(m)}</div>` : "") + (n ? `<div class="next">${esc(n)}</div>` : "");
+}
+
+// Match Control's next streamed match (the host's "queued": {title, at}), "Streaming next: BEN v Lia around 14:30".
+// The time is an estimate, so it is rounded: to 5 minutes, to 15 when it is over two hours off.
+function queuedText(s) {
+  const q = s.host && s.host.queued;
+  if (!q || !q.title || ARCHIVE) return "";
+  return `Streaming next: ${q.title}${q.at ? " " + aroundText(q.at) : ""}`;
+}
+function aroundText(ms) {
+  const now = Date.now();
+  if (ms - now < 3 * 60000) return "shortly";
+  const step = (ms - now > 2 * 3600000 ? 15 : 5) * 60000;
+  const d = new Date(Math.round(ms / step) * step);
+  const day = d.toDateString() === new Date(now).toDateString() ? ""
+    : d.toLocaleDateString([], { weekday: "short" }) + " ";
+  return `around ${day}${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+// A match has started but no board yet (the engines are loading): the event's standings meanwhile.
+function betweenHtml(s) {
+  const ev = s.event;
+  const label = ev && ev.playing ? `MATCH ${ev.playing.index} OF ${ev.total}` : "NEXT MATCH";
+  return `<div class="final"><div class="final-card">
+    <div class="label">${label}</div>
+    ${ev && ev.title ? `<div class="title">${esc(ev.title)}</div>` : ""}
+    <div class="score" style="font-size:48px"><span class="h">${esc(s.home)}</span> vs <span class="a">${esc(s.away)}</span></div>
+    <div class="detail">${esc(s.status || "Starting the engines...")}</div>
+    ${standingsHtml(s)}${eventLinkHtml(s)}
+  </div></div>`;
+}
+
+// Between matches (stream host only): nothing live, the organiser's message and what comes next. Not the last
+// match's result: the page goes idle when Match Control has nothing left to play, and the result is one click
+// away under Past matches.
+function idleHtml(s) {
+  const ev = s.event;
+  return `<div class="final"><div class="final-card">
+    <div class="label">${ev && ev.final ? "FINAL STANDINGS" : "NO MATCH LIVE"}</div>
+    ${ev && ev.title ? `<div class="title">${esc(ev.title)}</div>` : ""}
+    ${nextLinesHtml(s)}
+    ${ev && ev.final ? "" : `<div class="verdict" style="margin-top:16px">No robot match is being played right now.</div>
+      ${s.host ? `<a class="button" href="${HOST_ROOT}request">Request a match</a>
+      <div class="when" style="margin-top:8px">We are ready for your requests: any two robots of your choice</div>` : ""}`}
+    ${standingsHtml(s)}${s.home ? eventLinkHtml(s) : ""}${pastButtonHtml(s)}
+  </div></div>`;
+}
+
+// A finished match (or a past one): the board picked in the scoresheet, both rooms side by side where the
+// tables were, replayed from the match's PBN with this page's own table -- hands, auction with its
+// meanings, trick and trick list. Each room has its own controls in its bottom-left corner (the arrow
+// keys move both). Double dummy comes from the DDS WebAssembly solver the host serves (dds/out.js): the
+// tricks declarer ends with after each card of the hand to play, each played card that cost a trick
+// marked in the trick list, and the board's DD table once, in the Open room. A match without its PBN on the
+// page falls back to the HandViewer, one frame per room. While a match plays, a result opens its own window.
+// ?board=N opens that board (a link to it); the address follows the board on screen.
+let viewBoard = q.get("board");
+// The double dummy after each card of the hand to play, on or off (the DD table stays). Per browser.
+let ddCards = (() => { try { return localStorage.getItem("watch.ddCards") !== "0"; } catch { return true; } })();
+function toggleDdCards() {
+  ddCards = !ddCards;
+  try { localStorage.setItem("watch.ddCards", ddCards ? "1" : "0"); } catch { }
+  render();
+}
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-dd-toggle]")) return;
+  e.preventDefault();
+  toggleDdCards();
+});
+let shownBoard = viewBoard, sheetScrolledTo = null;
+// Where each room stands: 0 = before the opening lead, n = n cards played; past its last card = the result.
+let viewPos = { Open: 0, Closed: 0 };
+function syncBoardUrl() {
+  if (viewBoard === shownBoard) return;
+  shownBoard = viewBoard;
+  const u = new URL(location.href);
+  if (viewBoard == null) u.searchParams.delete("board"); else u.searchParams.set("board", viewBoard);
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+}
+function boardRows(s) { return s.rows.filter(r => !r.void && (r.open || r.closed)); }
+
+// The match's PBN, parsed once: from the state itself (SeatMatch's own page) or its download link.
+let replay = { key: null, games: null, loading: false, failed: false };
+function replayGames(s) {
+  const f = s.resultFile;
+  const key = (s.matchId || "") + "|" + (f ? f.name : "");
+  if (replay.key !== key) replay = { key, games: null, loading: false, failed: !f || (!f.text && !f.url) };
+  if (replay.games || replay.loading || replay.failed) return replay.games;
+  if (f.text) { replay.games = parsePbn(f.text); return replay.games; }
+  replay.loading = true;
+  const mine = replay;
+  fetch(f.url).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(t => { mine.games = parsePbn(t); })
+    .catch(() => { mine.failed = true; })
+    .finally(() => { mine.loading = false; if (replay === mine) render(); });
+  return null;
+}
+
+// A scoresheet board's PBN records. The page may number boards 1, 2, ... (--watch-board-from) while the
+// PBN keeps the deal numbers: then the n-th board of the file is board n. Checked against the scoresheet's
+// scores, so a file that does not match is never shown as this board.
+function replayRecords(s, row) {
+  const games = replayGames(s);
+  if (!games) return null;
+  const order = [];
+  for (const g of games) if (!order.includes(g.Board)) order.push(g.Board);
+  const label = String(row.board);
+  const number = order.includes(label) ? label : order[parseInt(label, 10) - 1];
+  if (number == null) return null;
+  const rec = room => games.find(g => g.Board === number && (g.Room || "Open") === room);
+  const open = rec("Open"), closed = s.duplicate ? rec("Closed") : null;
+  const agrees = (g, r) => !r || !g || g.ns == null || g.ns === r.nsScore;
+  if (!open || !agrees(open, row.open) || !agrees(closed, row.closed)) return null;
+  return { Open: open, Closed: closed };
+}
+
+// The cards in PLAY order with the seat of each: the PBN lists every trick by seat from the [Play] seat,
+// and the winner of a trick leads the next.
+function playSequence(g, trump) {
+  const order = ["N", "E", "S", "W"], first = order.indexOf(g.Play), seq = [];
+  if (first < 0) return seq;
+  // [PlayTimeTable] (or an older PBN's "% PlayTimes") has [Play]'s rows and columns, so a card's time is in the same place as the card.
+  const times = g.playTimes && g.playTimes.seat === g.Play ? g.playTimes.rows : null;
+  let leader = first;
+  for (const [r, row] of g.play.entries()) {
+    const trick = [];
+    for (let k = 0; k < 4; k++) {
+      const column = (leader + k - first + 4) % 4, seat = (leader + k) % 4, card = (row[column] || "").toUpperCase();
+      const t = times && times[r] ? times[r][column] : null;
+      const secs = t != null && /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : null;
+      if (/^[SHDC][2-9TJQKA]$/.test(card)) trick.push({ seat: order[seat], card, secs });
+    }
+    seq.push(...trick);
+    if (trick.length < 4) break;
+    leader = order.indexOf(trickWinner(trick, trump).seat);
+  }
+  return seq;
+}
+function trickWinner(t, trump) {
+  return t.reduce((b, c) => c.card[0] === b.card[0] ? (RANKS.indexOf(c.card[1]) < RANKS.indexOf(b.card[1]) ? c : b)
+                                                     : (c.card[0] === trump ? c : b));
+}
+
+// One record, read once: the contract, the deal as card lists and the play in order.
+const boardCache = new Map();
+function boardOf(g) {
+  let b = boardCache.get(g);
+  if (b) return b;
+  const c = (g.Contract || "").toUpperCase().match(/^([1-7])(NT|N|S|H|D|C)(X{0,2})$/);
+  const contract = c ? { level: +c[1], strain: c[2][0] === "N" ? "N" : c[2], doubled: c[3], declarer: g.Declarer || "" } : null;
+  const order = ["N", "E", "S", "W"], hands = {};
+  const deal = (g.Deal || "").match(/^([NESW]):(.*)$/);
+  if (deal) {
+    let seat = order.indexOf(deal[1]);
+    for (const h of deal[2].trim().split(/\s+/)) {
+      const suits = h.split(".");
+      hands[order[seat++ % 4]] = ["S", "H", "D", "C"].flatMap((s, i) => [...(suits[i] || "")].map(r => s + r.toUpperCase()));
+    }
+  }
+  b = { contract, hands, seq: contract ? playSequence(g, contract.strain) : [], key: `${g.Board}|${g.Room || "Open"}|${g.Deal}` };
+  boardCache.set(g, b);
+  return b;
+}
+
+// The i-th call's time from the PBN's [AuctionTimeTable] (an older PBN's "% AuctionTimes" line), or null (none, "?", "-").
+function callSecs(g, i) {
+  const at = g.auctionTimes;
+  if (!at || at.seat !== (g.Auction || g.Dealer)) return null;
+  const t = (at.flat || (at.flat = at.rows.flat()))[i];
+  return t != null && /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : null;
+}
+
+// One room at position p, as the live table draws a room: the hands still held, the auction, the trick
+// on the table and the tricks so far; past its last card, the result.
+function replayRoom(name, g, p) {
+  const { contract, hands: dealt, seq } = boardOf(g);
+  const hands = Object.fromEntries(SEATS.map(s => [s, [...(dealt[s] || [])]]));
+  const names = { N: g.North, E: g.East, S: g.South, W: g.West };
+  const homeSeats = SEATS.filter(s => g.HomeTeam && names[s] === g.HomeTeam);
+  const room = {
+    replay: true, room: name, board: g.Board, dealer: g.Dealer, vulnerable: g.Vulnerable, names,
+    homeSeats: homeSeats.length ? homeSeats : name === "Open" ? ["N", "S"] : ["E", "W"],
+    // [AuctionTimeTable] is in [Auction]'s order, so its times are the calls' times.
+    calls: g.auction.map((a, i) => ({ call: a.call, explanation: a.note ? g.notes[a.note] : undefined, secs: callSecs(g, i) })),
+    contract, hands, trick: [], played: [], declarerTricks: 0, defenceTricks: 0, cardsPlayed: 0,
+  };
+  if (p === 0) { room.phase = "bidding"; return room; }
+  if (!contract || p > seq.length) {
+    room.phase = "done";
+    room.played = seq;
+    room.result = { contract, tricks: +g.Result || 0, nsScore: g.ns ?? 0 };
+    return room;
+  }
+  room.phase = "playing";
+  room.played = seq.slice(0, p);
+  room.cardsPlayed = p;
+  const decl = contract.declarer, declSide = s => s === decl || s === partnerOf(decl);
+  for (let i = 0; i + 4 <= p; i += 4)
+    declSide(trickWinner(seq.slice(i, i + 4), contract.strain).seat) ? room.declarerTricks++ : room.defenceTricks++;
+  const start = Math.floor((p - 1) / 4) * 4;
+  room.trick = seq.slice(start, p);
+  if (room.trick.length === 4) room.trickWinner = trickWinner(room.trick, contract.strain).seat;
+  for (const t of room.played) hands[t.seat] = hands[t.seat].filter(x => x !== t.card);
+  return room;
+}
+
+// ------------------------------------------------------------------ Double dummy (in the browser)
+//
+// dds/out.js is the DDS WebAssembly build the Blazor app uses (Brill.Blazor.Wasm/wwwroot/js), served by
+// the live host and loaded the first time a board is opened. Nothing is sent anywhere: every position is
+// solved here, the one on screen first, then the rest of both rooms' play a position at a time, so the
+// page stays responsive. A page without the solver (SeatMatch's own --watch) simply shows no DD.
+const dd = { state: "idle", results: new Map(), tables: new Map(), queue: [], busy: false };
+function ddLoad() {
+  if (dd.state !== "idle") return;
+  dd.state = "loading";
+  const fail = () => { dd.state = "failed"; };
+  const script = (src, then) => { const el = document.createElement("script"); el.src = src; el.onload = then; el.onerror = fail; document.head.appendChild(el); };
+  let wrapper = false;
+  const loadWrapper = () => {
+    if (wrapper) return;
+    wrapper = true;
+    script(HOST_ROOT + "dds/dds.js", () => { dd.state = typeof window.SolveBoard === "function" ? "ready" : "failed"; ddPump(); render(); });
+  };
+  // The module may finish starting while out.js runs (it is one synchronous file) or after it loads.
+  window.Module = { onRuntimeInitialized: loadWrapper };
+  script(HOST_ROOT + "dds/out.js", () => { if (window.Module && window.Module.calledRun) loadWrapper(); });
+}
+
+// The position after p cards: whose turn, the declarer's tricks after each card of that hand, the best.
+function ddSolve(b, p) {
+  const { contract, hands: dealt, seq } = b;
+  const order = ["N", "E", "S", "W"], next = s => order[(order.indexOf(s) + 1) % 4];
+  const held = Object.fromEntries(order.map(s => [s, (dealt[s] || []).filter(c => !seq.slice(0, p).some(x => x.card === c))]));
+  if (order.every(s => !held[s].length)) return null;
+  const done = Math.floor(p / 4), start = done * 4, current = seq.slice(start, p);
+  const leader = current.length ? current[0].seat : p === 0 ? next(contract.declarer) : trickWinner(seq.slice(p - 4, p), contract.strain).seat;
+  const decl = contract.declarer, declSide = s => s === decl || s === partnerOf(decl);
+  let declWon = 0;
+  for (let i = 0; i + 4 <= start; i += 4) if (declSide(trickWinner(seq.slice(i, i + 4), contract.strain).seat)) declWon++;
+  let board = leader + ":", s = leader;
+  for (let k = 0; k < 4; k++, s = next(s))
+    board += (k ? " " : "") + ["S", "H", "D", "C"].map(x => held[s].filter(c => c[0] === x).map(c => c[1]).join("")).join(".");
+  const r = window.SolveBoard(board, contract.strain, current.map(t => t.card[1] + t.card[0]));
+  const mover = r.player, moverDecl = declSide(mover), left = 13 - done;
+  const cards = {};
+  for (const pl of r.plays || []) {
+    const total = declWon + (moverDecl ? pl.score : left - pl.score);
+    for (const rank of [pl.rank, ...(pl.equals || [])]) cards[String(pl.suit).toUpperCase()[0] + rankChar(rank)] = total;
+  }
+  const totals = Object.values(cards);
+  return { seat: mover, cards, best: moverDecl ? Math.max(...totals) : Math.min(...totals) };
+}
+// A rank as the solver may write it ("T", "10", "QS") -> "T", "Q".
+function rankChar(r) { const x = String(r).toUpperCase(); return x.startsWith("10") ? "T" : x[0]; }
+function ddResult(b, p) {
+  if (dd.state !== "ready" || !b.contract) return undefined;
+  const key = b.key + "|" + p;
+  if (!dd.results.has(key)) { try { dd.results.set(key, ddSolve(b, p)); } catch { dd.results.set(key, null); } }
+  return dd.results.get(key);
+}
+function ddTable(g) {
+  if (dd.state !== "ready" || !g.Deal) return null;
+  if (!dd.tables.has(g.Deal)) { try { dd.tables.set(g.Deal, window.calcDDTable(g.Deal)); } catch { dd.tables.set(g.Deal, null); } }
+  return dd.tables.get(g.Deal);
+}
+// The rest of both rooms' positions, one per tick, for the marks in the trick lists.
+function ddQueue(boards) {
+  dd.queue = [];
+  for (const b of boards) if (b && b.contract) for (let p = 0; p < b.seq.length; p++) dd.queue.push([b, p]);
+  ddPump();
+}
+function ddPump() {
+  if (dd.busy || dd.state !== "ready") return;
+  const job = dd.queue.find(([b, p]) => !dd.results.has(b.key + "|" + p));
+  if (!job) return;
+  dd.busy = true;
+  setTimeout(() => { dd.busy = false; ddResult(job[0], job[1]); scheduleRender(); ddPump(); }, 0);
+}
+// Tricks lost by each played card (undefined: not solved yet), against the best card at that moment.
+function ddLosses(b) {
+  return b.seq.map((t, p) => {
+    const r = dd.results.get(b.key + "|" + p);
+    if (!r || r.cards[t.card] == null) return undefined;
+    return Math.abs(r.best - r.cards[t.card]);
+  });
+}
+function ddTableHtml(g) {
+  const t = ddTable(g);
+  if (!t) return dd.state === "loading" ? `<div class="ddt wait">DD...</div>` : "";
+  const strains = ["N", "S", "H", "D", "C"];
+  const head = strains.map(x => `<th>${x === "N" ? "NT" : suitSpan(x)}</th>`).join("");
+  const rows = ["N", "S", "E", "W"].map(seat => `<tr><th>${seat}</th>${strains.map(x => {
+    const n = t[x] && t[x][seat];
+    return `<td class="${n >= 7 ? "make" : ""}">${n ?? ""}</td>`;
+  }).join("")}</tr>`).join("");
+  return `<div class="ddt" title="Double dummy: tricks for each declarer in each strain"><table><tr><th>DD</th>${head}</tr>${rows}</table></div>`;
+}
+
+function posText(p, max) {
+  if (p === 0) return "Before the lead";
+  if (p >= max) return "Result";
+  return `Trick ${Math.floor((p - 1) / 4) + 1} · card ${(p - 1) % 4 + 1}`;
+}
+
+function boardViewHtml(s) {
+  const rows = boardRows(s);
+  const i = rows.findIndex(r => String(r.board) === viewBoard);
+  if (i < 0) { viewBoard = null; return null; }
+  const row = rows[i];
+  const recs = replayRecords(s, row);
+  const impsHtml = s.duplicate && row.homeImps
+    ? `<span class="${row.homeImps > 0 ? "imp-home" : "imp-away"}" title="IMPs to ${esc(s.home)}">${row.homeImps > 0 ? "+" : ""}${row.homeImps}</span>` : "";
+  // The match score before this board (carry-over included), so two runs of a match can be compared
+  // board by board: the boards before it in the scoresheet's order.
+  const prior = rows.slice(0, i);
+  const before = s.duplicate
+    ? (() => {
+        const t = totals({ carryHome: s.carryHome, carryAway: s.carryAway,
+          homeImps: prior.reduce((a, r) => a + Math.max(0, r.homeImps || 0), 0),
+          awayImps: prior.reduce((a, r) => a + Math.max(0, -(r.homeImps || 0)), 0) });
+        const h = row.homeImps || 0;
+        const a = { home: t.home + Math.max(0, h), away: t.away + Math.max(0, -h) };
+        const pair = x => `<span style="color:var(--home)">${imps(x.home)}</span>&ndash;<span style="color:var(--away)">${imps(x.away)}</span>`;
+        return `<span class="before" title="Match score before board ${esc(row.board)}: ${esc(s.home)} ${imps(t.home)} – ${imps(t.away)} ${esc(s.away)}; after it: ${imps(a.home)} – ${imps(a.away)}"><span class="lbl">Score</span>${pair(t)}${h ? ` &rarr; ${pair(a)}` : ""}</span>`;
+      })()
+    : (() => {
+        const ns = prior.reduce((a, r) => a + ((r.open && r.open.nsScore) || 0), 0);
+        return `<span class="before" title="N/S total before board ${esc(row.board)}"><span class="lbl">N/S before</span>${ns > 0 ? "+" : ""}${ns}</span>`;
+      })();
+  const ddButton = recs => recs ? `<button data-dd-toggle class="${ddCards ? "on" : ""}" title="Double dummy after each card of the hand to play (D)">DD</button>` : "";
+  // Offered only when the match's PBN carries the cards' times (SeatMatch since 2026-12-01).
+  const timeButton = recs => recs && Object.values(recs).some(g => g && (g.playTimes || g.auctionTimes))
+    ? `<button data-time-toggle class="${cardTimes ? "on" : ""}" title="Each call's and card's thinking time (T)">Time</button>` : "";
+  const boardNav = `<div class="hv-bar">${before}${impsHtml}${ddButton(recs)}${timeButton(recs)}<button data-hv-step="-1" ${i === 0 ? "disabled" : ""} title="Previous board (↑)">‹ Bd</button>
+      <button data-hv-step="1" ${i === rows.length - 1 ? "disabled" : ""} title="Next board (↓)">Bd ›</button>
+      <button data-hv-close title="Back to the result (Esc)">Result</button></div>`;
+  const result = r => r ? `${r.contract ? contractHtml(r.contract) + " " + resultText(r) : "Pass"} · NS ${r.nsScore}` : "";
+  const hvLink = r => r && r.handviewer ? `<a class="bbo" href="${esc(r.handviewer)}" target="_blank" rel="noopener" title="Open this room in the HandViewer">HandViewer</a>` : "";
+
+  if (!recs) {
+    // No PBN to replay from (or still loading it): the HandViewer, one frame per room.
+    const waiting = replay.loading;
+    const pane = (name, r, last) => `<section class="room hv-room" data-room="${name}">
+        <div class="room-head"><span class="name">${s.duplicate ? `${name} room · ` : ""}Board ${esc(row.board)}</span>
+          <span class="info">${result(r)}</span>${last ? boardNav : ""}</div>
+        ${waiting ? `<div class="none">Loading the boards...</div>`
+          : r && r.handviewer ? `<iframe src="${esc(r.handviewer)}" title="${name} room, board ${esc(row.board)}"></iframe>` : `<div class="none">No record of this room</div>`}
+      </section>`;
+    return s.duplicate ? pane("Open", row.open, false) + pane("Closed", row.closed, true) : pane("Open", row.open, true);
+  }
+
+  ddLoad();
+  const names = s.duplicate ? ["Open", "Closed"] : ["Open"];
+  const boards = names.map(n => recs[n] ? boardOf(recs[n]) : null);
+  if (dd.state === "ready" && dd.queueFor !== row) { dd.queueFor = row; ddQueue(boards); }
+  const pane = (name, r, last) => {
+    const g = recs[name];
+    if (!g) return `<section class="room hv-room" data-room="${name}"><div class="room-head"><span class="name">${name} room · Board ${esc(row.board)}</span>${last ? boardNav : ""}</div><div class="none">No record of this room</div></section>`;
+    const b = boardOf(g), max = b.seq.length + 1;
+    const p = viewPos[name] = Math.max(0, Math.min(viewPos[name] ?? 0, max));
+    const room = replayRoom(name, g, p);
+    // Double dummy at this position: the declarer's tricks after each card of the hand to play.
+    const res = p < max && room.phase !== "done" ? ddResult(b, p) : undefined;
+    if (res) room.dd = res;
+    room.ddLoss = ddLosses(b);
+    const nav = `<div class="rnav" data-room="${name}">
+        <div class="pos">${posText(p, max)}</div>
+        <div class="hv-bar">
+          <button data-pos="start" ${p === 0 ? "disabled" : ""} title="Before the lead (Home)">⏮</button>
+          <button data-pos="-4" ${p === 0 ? "disabled" : ""} title="Previous trick (Shift+←)">«</button>
+          <button data-pos="-1" ${p === 0 ? "disabled" : ""} title="Previous card (←)">‹</button>
+          <button data-pos="1" ${p >= max ? "disabled" : ""} title="Next card (→)">›</button>
+          <button data-pos="4" ${p >= max ? "disabled" : ""} title="Next trick (Shift+→)">»</button>
+          <button data-pos="end" ${p >= max ? "disabled" : ""} title="The result (End)">⏭</button>
+        </div></div>`;
+    return `<section class="room replay" data-room="${name}">
+      <div class="room-top"><div class="room-head"><span class="name">${s.duplicate ? `${name} room · ` : ""}Board ${esc(row.board)}</span>
+        <span class="info">${result(r)} ${hvLink(r)}</span></div>
+        <div class="clocks"><span>${SEAT_NAME[g.Dealer] || g.Dealer || ""} deals · ${vulText(g.Vulnerable)}</span>${last ? boardNav : ""}</div></div>
+      <div class="compass">
+        <div class="corner">${trickListHtml(room)}</div>
+        <div class="info">${contractBoxHtml(room)}</div>
+        <div class="other">${name === "Open" ? ddTableHtml(g) : ""}</div>
+        ${SEATS.map(x => seatHtml(room, x)).join("")}
+        <div class="center">${trickHtml(room)}</div>
+        <div class="navcell">${nav}</div>
+      </div>
+      <div class="auction">${auctionHtml(room)}</div>
+    </section>`;
+  };
+  return s.duplicate ? pane("Open", row.open, false) + pane("Closed", row.closed, true) : pane("Open", row.open, true);
+}
+
+function stepBoard(d) {
+  const rows = boardRows(state), i = rows.findIndex(r => String(r.board) === viewBoard);
+  const next = rows[i + d];
+  if (next) { viewBoard = String(next.board); viewPos = { Open: 0, Closed: 0 }; }
+}
+function stepPos(room, how) {
+  let p = viewPos[room] ?? 0;
+  if (how === "start") p = 0;
+  else if (how === "end") p = 1e6;                         // clamped to the result when drawn
+  else {
+    const d = Number(how);
+    if (Math.abs(d) === 4) p = d > 0 ? (Math.floor(p / 4) + 1) * 4 : Math.max(0, (Math.ceil(p / 4) - 1) * 4);
+    else p += d;
+  }
+  viewPos[room] = Math.max(0, p);
+}
+document.getElementById("rooms").addEventListener("click", e => {
+  const step = e.target.closest("[data-hv-step]"), close = e.target.closest("[data-hv-close]"), pos = e.target.closest("[data-pos]");
+  if (!step && !close && !pos) return;
+  if (close) viewBoard = null;
+  else if (pos) stepPos(pos.closest("[data-room]").dataset.room, pos.dataset.pos);
+  else stepBoard(Number(step.dataset.hvStep));
+  render();
+});
+addEventListener("keydown", e => {
+  if (viewBoard == null || !state || e.target.closest?.("input, textarea") || e.ctrlKey || e.altKey || e.metaKey) return;
+  const keys = { ArrowLeft: e.shiftKey ? "-4" : "-1", ArrowRight: e.shiftKey ? "4" : "1", Home: "start", End: "end" };
+  if (e.key === "Escape") viewBoard = null;
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") stepBoard(e.key === "ArrowDown" ? 1 : -1);
+  else if (keys[e.key]) { stepPos("Open", keys[e.key]); stepPos("Closed", keys[e.key]); }
+  else if (e.key === "d" || e.key === "D") { toggleDdCards(); return; }
+  else if (e.key === "t" || e.key === "T") { toggleCardTimes(); return; }
+  else return;
+  e.preventDefault();
+  render();
+});
+
+// The host's list of finished matches; on a past match's own page, the way back to it.
+function pastButtonHtml(s) {
+  if (!s.host) return "";
+  return ARCHIVE
+    ? `<div><a class="button" href="../">All past matches</a> <a class="button" href="../../">Live view</a></div>`
+    : `<div><a class="button" href="past/">Past matches</a></div>`;
+}
+
+// The review that follows the match (Match Control asks Cadabra, the live host posts it as
+// s.analysis): "pending" while it runs, then the bidding-vs-cardplay split, what stands out and both teams'
+// figures. Absent on SeatMatch's own page and for a match from before the review existed.
+function analysisHtml(s) {
+  const a = s.analysis;
+  if (!a || a.state === "failed") return "";
+  if (a.state === "pending") return `<div class="analysis pending">Analysing the match &hellip; the statistics appear here in a minute or two.</div>`;
+  const signed = n => n > 0 ? `+${n}` : n < 0 ? `&minus;${-n}` : "0";
+  const sp = a.split;
+  const split = sp ? `<div class="an-split">Bidding <b>${signed(sp.bidding)}</b> &middot; Card play <b>${signed(sp.cardplay)}</b></div>
+    <div class="an-sub">IMPs to ${esc(a.team1)}: the contracts reached, scored double dummy, and what the play did to them</div>` : "";
+  // The split's own sentence repeats the line above; the rest are what to look at.
+  const points = (a.insights || []).filter(i => !/bidding and cardplay|cardplay and bidding|margin is/i.test(i.headline)).slice(0, 3);
+  const list = points.length ? `<ul>${points.map(i => `<li>${esc(i.headline)}${i.detail ? ` <span class="an-sub">${esc(i.detail)}</span>` : ""}</li>`).join("")}</ul>` : "";
+  const t = a.teams || [];
+  const lead = name => (a.leads || []).find(l => l.team === name && l.strain === "all");
+  const rows = t.length === 2 ? [
+    ["Games held / bid", x => `${x.gameAvailable} / ${x.gameBid}`],
+    ["Slams held / bid", x => `${x.slamAvailable} / ${x.slamBid}`],
+    ["Contracts declared / made", x => `${x.declared} / ${x.made}`],
+    ["Declarer, tricks vs double dummy", x => signed(x.declarerVsDd)],
+    ["Defence, tricks vs double dummy", x => signed(x.defenceVsDd)],
+    ["Opening leads that cost nothing", x => { const l = lead(x.name); return l ? `${l.ddolar.toFixed(1)}%` : "&ndash;"; }],
+  ] : [];
+  const table = rows.length ? `<table><tr><th></th><th class="h">${esc(t[0].name)}</th><th class="a">${esc(t[1].name)}</th></tr>
+    ${rows.map(([label, f]) => `<tr><td>${label}</td><td>${f(t[0])}</td><td>${f(t[1])}</td></tr>`).join("")}</table>` : "";
+  return split || list || table ? `<div class="analysis">${split}${list}${table}</div>` : "";
+}
+
+// The end of the match: the result, who won, and the match's PBN to save.
+function finalHtml(s) {
+  if (hostMode(s) === "idle") return idleHtml(s);
+  if (!ended(s)) return "";
+  const t = totals(s);
+  const interrupted = !s.finished;
+  const stopped = interrupted || s.status !== "Final";
+  const score = scoreLine(s);
+  let verdict;
+  if (s.duplicate) {
+    verdict = t.home === t.away ? "Tied"
+      : `${esc(t.home > t.away ? s.home : s.away)} ${stopped ? "leads" : "wins"} by ${imps(Math.abs(t.home - t.away))} IMP${Math.abs(t.home - t.away) === 1 ? "" : "s"}`;
+  } else {
+    verdict = "One room: a score total, not IMPs";
+  }
+  const played = s.rows.filter(r => !r.void && !r.carried).length + (s.carriedBoards || 0);
+  const voids = s.rows.filter(r => r.void).length;
+  const detail = [`${played} board${played === 1 ? "" : "s"} played`, voids ? `${voids} void` : "",
+                  t.carry ? `carry-over ${imps(s.carryHome)}&ndash;${imps(s.carryAway)} included` : ""].filter(Boolean).join(" &middot; ");
+  const f = s.resultFile;
+  const download = downloadHtml(s);
+  const path = f && f.path ? `<div class="path">${esc(f.path)}</div>` : "";
+  // Each team's thinking time: the average a board (one side's seats, as the time control counts it) and
+  // the match total. roomBoards counts each room's boards, so ms / roomBoards is per board per team.
+  const perBoard = ms => { const sec = Math.round(ms / 1000 / s.roomBoards); return sec >= 60 ? durText(sec * 1000) : `${sec} s`; };
+  const times = s.roomBoards && (s.homeMs || s.awayMs)
+    ? `<div class="detail times" title="Thinking time each team's engine reported, both rooms, boards carried over not included">Time a board: `
+      + `<span class="h">${esc(s.home)}</span> ${perBoard(s.homeMs || 0)} (${durText(s.homeMs || 0)} in all) &middot; `
+      + `<span class="a">${esc(s.away)}</span> ${perBoard(s.awayMs || 0)} (${durText(s.awayMs || 0)} in all)</div>` : "";
+  const lost = interrupted ? `<div class="detail">No word from the match since ${whenText(s.host && s.host.since)}</div>` : "";
+  const notice = interrupted ? "" : noticeHtml(s);
+  const nextLine = interrupted || ARCHIVE ? "" : nextText(s);
+  return `<div class="final">${notice}<div class="final-card">
+    <div class="label">${interrupted ? "MATCH INTERRUPTED" : stopped ? esc(s.status).toUpperCase() : "MATCH FINISHED"}</div>
+    <div class="score">${score}</div>
+    <div class="verdict">${verdict}</div>
+    <div class="detail">${detail}</div>
+    ${times}${lost}${s.rows.some(r => r.open && r.open.handviewer) ? `<div class="hint">Click a result in the scoresheet to see the board, both tables side by side</div>` : ""}${download}${path}
+    ${interrupted ? "" : analysisHtml(s)}
+    ${standingsHtml(s)}${eventLinkHtml(s)}${nextLine ? `<div class="next">${esc(nextLine)}</div>` : ""}
+    ${notice && s.host ? "" : pastButtonHtml(s)}
+  </div></div>`;
+}
+
+// Saves the match's PBN from the state itself: the process that served the page has usually exited.
+document.addEventListener("click", e => {
+  if (!e.target.closest("#download") || !state || !state.resultFile || !state.resultFile.text) return;
+  const blob = new Blob([state.resultFile.text], { type: "application/octet-stream" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = state.resultFile.name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+
+function render() {
+  const s = state;
+  if (!s) return;
+  const version = (s.host && s.host.version) || s.version;
+  document.getElementById("ver").textContent = version ? ` \u00b7 v${version}` : "";
+  // Only Abra.LiveHost (the public page, which sends "host") takes match requests at /request.
+  document.getElementById("requestLink").hidden = !s.host;
+  document.getElementById("requestLink").querySelector("a").href = HOST_ROOT + "request";
+  // Past matches (the host files each finished one): the list, and from a past match the way back.
+  document.getElementById("pastLink").hidden = !s.host;
+  document.getElementById("pastLink").querySelector("a").href = ARCHIVE ? "../" : "past/";
+  document.getElementById("liveLink").hidden = !ARCHIVE;
+  // The next streamed match, first in the footer -- unless the page says what comes next already: the idle and
+  // the finished card print nextText in large, and a tournament's own "Next:" is the one that counts. The
+  // organiser's message is a line of its own on those cards and does not hide it.
+  const queuedLine = document.getElementById("queuedLine");
+  const qt = queuedText(s);
+  const saidElsewhere = hostMode(s) === "idle" || hostMode(s) === "finished"
+    || !!(s.event && !s.event.final && s.event.next);
+  queuedLine.hidden = !qt || saidElsewhere;
+  queuedLine.textContent = qt ? `${qt} · ` : "";
+  // The live tables' double dummy (the host's "dd", set from Match Control): the viewer may hide it.
+  const ddLink = document.getElementById("ddLink");
+  ddLink.hidden = !(s.host && s.host.dd) || ended(s);
+  ddLink.querySelector("a").textContent = ddCards ? "Hide double dummy" : "Show double dummy";
+  // The live calls' and cards' thinking times, the same way.
+  const timeLink = document.getElementById("timeLink");
+  timeLink.hidden = ended(s) || !liveCardsTimed(s);
+  timeLink.querySelector("a").textContent = cardTimes ? "Hide times" : "Show times";
+  // The event's page (a tournament's knockout) in the footer, so it can be reached while the match plays.
+  const evLink = document.getElementById("eventLink");
+  evLink.hidden = !s.link;
+  if (s.link) { const a = evLink.querySelector("a"); a.href = s.link; a.textContent = linkText(s); }
+  s.rooms = s.rooms || {};
+  s.rows = s.rows || [];
+  const mode = hostMode(s);
+  document.body.classList.toggle("idle", mode === "idle");
+  document.getElementById("homeName").textContent = bareName(s.home, s.homeCard);
+  document.getElementById("awayName").textContent = bareName(s.away, s.awayCard);
+  // The card each team plays, linked to its convention card.
+  for (const [id, card] of [["homeCard", s.homeCard], ["awayCard", s.awayCard]]) {
+    const el = document.getElementById(id);
+    el.hidden = !card;
+    const cardPage = "{{CARD_PAGE_URL}}";   // the host's setting; empty = the name without a link
+    el.innerHTML = !card ? "" : cardPage ? `<a href="${cardPage}?cards=${encodeURIComponent(card)}" target="_blank" rel="noopener">${esc(card)}</a>` : esc(card);
+    el.title = card ? `Plays ${card} (its convention card)` : "";
+  }
+  for (const [id, build] of [["homeVer", s.homeBuild], ["awayVer", s.awayBuild]]) {
+    const el = document.getElementById(id);
+    el.hidden = !build;
+    el.textContent = build || "";
+    el.title = build ? `Model: ${build}` : "";
+  }
+  const t = totals(s);
+  document.getElementById("homeImps").textContent = s.duplicate ? imps(t.home) : s.homeScore;
+  document.getElementById("awayImps").textContent = s.duplicate ? imps(t.away) : "";
+  document.getElementById("homeCo").textContent = s.duplicate && t.carry ? `c/o ${imps(s.carryHome)}` : "";
+  document.getElementById("awayCo").textContent = s.duplicate && t.carry ? `c/o ${imps(s.carryAway)}` : "";
+  setTeamClock("homeClock", s.homeMs, s, mode);
+  setTeamClock("awayClock", s.awayMs, s, mode);
+
+  const anyRoom = s.rooms.Open || s.rooms.Closed;
+  // boardsTotal is the whole match: the headline reads "Board 30 of 128".
+  const of = s.boardsTotal ? ` of ${s.boardsTotal}` : "";
+  setHtml(document.getElementById("boardLine"), mode === "idle"
+    ? `<span class="status-finished">NO MATCH LIVE</span>`
+    : mode === "interrupted" && !s.finished
+    ? `<span class="status-finished">MATCH INTERRUPTED</span>`
+    : s.finished
+    ? `<span class="status-finished">${s.status === "Final" ? "MATCH FINISHED" : esc(s.status)}</span>`
+    : roomsApart(s) ? `Open ${esc(s.rooms.Open.board)} · Closed ${esc(s.rooms.Closed.board)}${of}`
+    : (s.currentBoard ? `Board ${esc(s.currentBoard)}${of}` : esc(s.status || "")));
+  // The live board's dealer and vulnerability -- only while it is being played. Once the match has
+  // ended, s.rooms is still the LAST board, so a browsed board 1 was headed "Dealer North · None vul"
+  // (board 8's) above its own "East deals · All vul"; the room headings carry the viewed board's.
+  const deal = anyRoom && mode !== "idle" && !roomsApart(s) && !ended(s)
+    ? `Dealer ${SEAT_NAME[anyRoom.dealer] || anyRoom.dealer} · ${vulText(anyRoom.vulnerable)}`
+    : "";
+  const title = mode === "idle" ? (s.event && s.event.title) : s.title;
+  // A phone shows the deal line only: the event title wrapped the scoreboard into a tall column.
+  const phone = document.body.classList.contains("mobile");
+  document.getElementById("subLine").textContent = [phone && deal ? "" : title, deal].filter(Boolean).join(" · ");
+
+  const main = document.getElementById("rooms");
+  main.className = (s.duplicate ? "" : "single") + (roomsApart(s) ? " apart" : "");
+  // A match whose engines are still starting shows the event's standings instead of two empty tables.
+  const between = mode === "live" && !s.finished && !anyRoom && s.event && s.home;
+  const boardView = viewBoard != null && ended(s) && mode !== "idle" ? boardViewHtml(s) : null;
+  if (!boardView) viewBoard = null;
+  syncBoardUrl();
+  const roomsChanged = setHtml(main, boardView ? boardView : between ? betweenHtml(s)
+    : (mode === "idle" ? "" : roomHtml("Open", s.rooms.Open) + (s.duplicate ? roomHtml("Closed", s.rooms.Closed) : ""))
+      + finalHtml(s));
+  // A long auction keeps its latest rows in view.
+  if (roomsChanged) main.querySelectorAll(".bids-body, .tricks .body").forEach(el => { el.scrollTop = el.scrollHeight; });
+  // Web: one table only, if the viewer chose it (the phone has its tabs instead).
+  if (s.duplicate && soloRoom && !between && !boardView) main.dataset.solo = soloRoom;
+  else delete main.dataset.solo;
+  renderRoomTabs(s, !between && mode !== "idle" && s.duplicate && !s.finished);
+  renderSheet();
+  // A board opened from the address (or by ‹ ›) is brought into view in the scoresheet once.
+  if (boardView && viewBoard !== sheetScrolledTo) {
+    sheetScrolledTo = viewBoard;
+    const wrap = document.querySelector(".sheet-wrap"), row = wrap.querySelector("tr.sel");
+    if (row && (row.offsetTop < wrap.scrollTop + 30 || row.offsetTop + row.offsetHeight > wrap.scrollTop + wrap.clientHeight))
+      wrap.scrollTop = row.offsetTop - wrap.clientHeight / 2;
+  }
+  if (!boardView) sheetScrolledTo = null;
+  const stand = mode === "idle" ? "" : standingsHtml(s, true);
+  // On a phone the standings fold under their heading (18 rows of a round robin).
+  setHtml(document.getElementById("miniStand"), stand && document.body.classList.contains("mobile")
+    ? stand.replace(/^<div class="st-head">([\s\S]*?)<\/div>([\s\S]*)$/, (m, h, t) => `<details${standOpen ? " open" : ""}><summary class="st-head">${h}</summary>${t}</details>`)
+    : stand);
+  placeTip();
+  renderRv(true);
+  renderPause(s, mode);
+}
+
+// The match is held between boards: pop up until it carries on (or the viewer closes it -- the
+// next pause, a new pausedSince, shows it again).
+let pauseClosedFor = null;
+function renderPause(s, mode) {
+  const on = !!s.paused && mode === "live" && !s.finished;
+  const pop = document.getElementById("pausePop");
+  pop.hidden = !on || pauseClosedFor === s.pausedSince;
+  if (on) document.getElementById("pauseText").textContent =
+    `The match is paused after board ${s.boardsDone + (s.carriedBoards || 0)} and will continue shortly.`
+    + (s.pausedSince ? ` Paused since ${whenText(s.pausedSince)}.` : "");
+}
+document.getElementById("pauseClose").addEventListener("click", () => {
+  pauseClosedFor = state && state.pausedSince;
+  document.getElementById("pausePop").hidden = true;
+});
+
+// Web: "Show only this table" in a room's heading (it shows on hover, so a stream never shows it).
+// ?room=Open / ?room=Closed starts that way; the choice is remembered in this browser.
+let soloRoom = (() => {
+  const r = q.get("room");
+  if (r === "Open" || r === "Closed") return r;
+  if (r === "both") return null;
+  try { const v = localStorage.getItem("watch.soloRoom"); return v === "Open" || v === "Closed" ? v : null; } catch { return null; }
+})();
+function soloButton(name) {
+  if (!state || !state.duplicate) return "";
+  return soloRoom
+    ? `<button class="solo" data-solo="">Show both tables</button>`
+    : `<button class="solo" data-solo="${name}">Show only this table</button>`;
+}
+document.getElementById("rooms").addEventListener("click", e => {
+  const b = e.target.closest("button.solo");
+  if (!b) return;
+  soloRoom = b.dataset.solo || null;
+  try { soloRoom ? localStorage.setItem("watch.soloRoom", soloRoom) : localStorage.removeItem("watch.soloRoom"); } catch { }
+  render();
+});
+
+// Phone: which table is on screen. It follows the room still playing (the other one has finished
+// the board) unless the viewer tapped a tab; a tap holds until the next board.
+let pickedRoom = null, pickedBoard = null, autoRoom = "Open", standOpen = false;
+function renderRoomTabs(s, show) {
+  const nav = document.getElementById("roomTabs"), main = document.getElementById("rooms");
+  if (!show) { setHtml(nav, ""); delete main.dataset.show; return; }
+  // The tap holds until the PICKED table moves on: with the rooms running apart the other table
+  // starting a board must not throw the viewer off the one they chose.
+  if (pickedRoom && (s.rooms[pickedRoom] || {}).board !== pickedBoard) pickedRoom = null;
+  const live = ["Open", "Closed"].filter(n => s.rooms[n] && s.rooms[n].phase !== "done");
+  if (live.length === 1) autoRoom = live[0];
+  const shown = pickedRoom || autoRoom;
+  main.dataset.show = shown;
+  const label = r => !r ? "waiting" : r.phase === "done" ? "finished" : r.phase === "bidding" ? "bidding" : "playing";
+  setHtml(nav, ["Open", "Closed"].map(n =>
+    `<button data-room="${n}" class="${n === shown ? "on" : ""}">${n}<span class="st">${label(s.rooms[n])}</span></button>`).join(""));
+}
+document.getElementById("roomTabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-room]");
+  if (!b || !state) return;
+  pickedRoom = b.dataset.room; pickedBoard = (state.rooms[pickedRoom] || {}).board;
+  render();
+});
+document.getElementById("miniStand").addEventListener("toggle", e => { standOpen = e.target.open; }, true);
+
+// The meaning of a call, under the pointer. The tip survives a re-render: it is re-read from
+// whatever cell is under the pointer when the next state arrives.
+const tip = document.createElement("div");
+tip.id = "tip";
+document.body.appendChild(tip);
+let pointer = null;
+function placeTip() {
+  const el = pointer && document.elementFromPoint(pointer.x, pointer.y);
+  const cell = el && el.closest("td[data-tip]");
+  if (!cell) { tip.style.display = "none"; return; }
+  setHtml(tip, cell.dataset.tip);
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(pointer.x + 14, innerWidth - w - 8) + "px";
+  tip.style.top = (pointer.y - h - 14 > 8 ? pointer.y - h - 14 : pointer.y + 18) + "px";
+}
+document.addEventListener("mousemove", e => { pointer = { x: e.clientX, y: e.clientY }; placeTip(); });
+document.addEventListener("mouseleave", () => { pointer = null; placeTip(); });
+document.addEventListener("click", e => { pointer = { x: e.clientX, y: e.clientY }; placeTip(); });
+
+// A result opens the board in the BBO handviewer: once the match is over, both rooms on this page
+// (boardViewHtml); while it plays, in a window of its own. Ctrl/Shift/middle click keeps the browser's own.
+document.getElementById("sheet").addEventListener("click", e => {
+  const link = e.target.closest("a.hv");
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  if (state && ended(state) && hostMode(state) !== "idle") {
+    viewBoard = link.closest("tr").dataset.board;
+    viewPos = { Open: 0, Closed: 0 };
+    render();
+    if (document.body.classList.contains("mobile")) document.getElementById("rooms").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  window.open(link.href, "_blank", "popup,width=1100,height=800");
+});
+
+// The thinking clock ticks between states without a re-render of everything.
+setInterval(() => {
+  if (!state || document.hidden) return;
+  document.querySelectorAll("[data-clock]").forEach(el => {
+    const roomEl = el.closest(".room");
+    const name = roomEl && roomEl.querySelector(".name").textContent.split(" ")[0];
+    const room = state.rooms[name];
+    if (room) el.textContent = clockText(room);
+  });
+}, 500);
+
+// ---------------------------------------------------------------- the robot view
+// A robot's name in the standings opens #robot=<name>: every match it has played in the event (from
+// the event's results), with the boards of each (#match=<file>, read from the match's PBN, which the
+// stream host serves at event/<file>) and the PBNs to download. The full report Match Control
+// uploads at the end (cross table, timing, every board) is linked once it is there.
+const rv = document.getElementById("rv");
+let rvKey = null;
+const pbnCache = {};
+
+function rvRoute() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const m = h.match(/^(robot|match)=(.+)$/);
+  return m ? { kind: m[1], arg: m[2] } : null;
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-robot]");
+  if (!el || el.closest("#rv a")) return;
+  location.hash = "robot=" + encodeURIComponent(el.dataset.robot);
+});
+rv.addEventListener("click", e => {
+  if (e.target === rv || e.target.closest(".close")) { e.preventDefault(); history.pushState(null, "", location.pathname + location.search); renderRv(); }
+  const hv = e.target.closest("a.hv");
+  if (hv) { e.preventDefault(); window.open(hv.href, "_blank", "popup,width=1100,height=800"); }
+});
+addEventListener("hashchange", () => renderRv());
+addEventListener("keydown", e => { if (e.key === "Escape" && rvRoute()) { history.pushState(null, "", location.pathname + location.search); renderRv(); } });
+
+function renderRv(fromState) {
+  const route = rvRoute();
+  const ev = state && state.event;
+  if (!route) { rv.className = ""; rv.innerHTML = ""; rvKey = null; return; }
+  // A new state redraws an open robot page only when the event changed, so it never jumps under the reader.
+  const key = location.hash + "|" + (ev ? ev.updated : "");
+  if (fromState && key === rvKey) return;
+  rvKey = key;
+  rv.className = "open";
+  if (!ev) { rv.innerHTML = `<div class="pane"><div class="top"><h2>No event</h2><a class="close" href="#">Close</a></div><div class="sum">There is no round robin on this page.</div></div>`; return; }
+  if (route.kind === "robot") rv.innerHTML = robotHtml(ev, route.arg);
+  else matchView(ev, route.arg);
+}
+
+function robotHtml(ev, robot) {
+  const st = (ev.standings || []).find(r => r.engine === robot);
+  const pos = (ev.standings || []).findIndex(r => r.engine === robot) + 1;
+  const mine = (ev.results || []).filter(r => r.home === robot || r.away === robot);
+  const rows = mine.map(r => {
+    const isHome = r.home === robot, opp = isHome ? r.away : r.home;
+    const us = isHome ? r.homeImps : r.awayImps, them = isHome ? r.awayImps : r.homeImps;
+    const vp = wbfVp(us - them, r.played);
+    const cls = us > them ? "win" : us < them ? "loss" : "";
+    const boards = r.file ? `<a href="#match=${encodeURIComponent(r.file)}">Boards</a>` : "";
+    const pbn = r.file ? `<a href="event/${encodeURIComponent(r.file)}" download="${esc(r.file)}">PBN</a>` : "";
+    return `<tr><td><span data-robot="${esc(opp)}">${esc(opp)}</span></td><td class="hide-m">${isHome ? "home" : "away"}</td>`
+         + `<td class="num ${cls}">${imps(us)} &ndash; ${imps(them)}</td><td class="num">${vp.toFixed(2)}</td><td class="num hide-m">${r.played}</td>`
+         + `<td>${boards}</td><td class="hide-m">${pbn}</td></tr>`;
+  }).join("");
+  const played = new Set(mine.map(r => r.home === robot ? r.away : r.home));
+  const todo = (ev.standings || []).map(r => r.engine).filter(e => e !== robot && !played.has(e));
+  const anyFile = mine.some(r => r.file);
+  const summary = st
+    ? `<b>${pos > 0 ? "#" + pos : ""}</b> &middot; <b>${Number(st.vp).toFixed(2)}</b> VP &middot; net <b>${st.net > 0 ? "+" : ""}${st.net}</b> IMPs &middot; <b>${st.matches}</b> match${st.matches === 1 ? "" : "es"} played`
+    : "Not in this event's standings.";
+  return `<div class="pane"><div class="top"><h2>${esc(robot)}</h2><a class="close" href="#">Close</a></div>
+    <div class="sum">${esc(ev.title || "")}${ev.title ? " &middot; " : ""}${summary}</div>
+    ${anyFile ? `<a class="dl" href="event/robot/${encodeURIComponent(robot)}.zip">Download all of ${esc(robot)}'s matches (PBN, zip)</a>` : ""}
+    ${mine.length ? `<table><tr><th>Opponent</th><th class="hide-m">Seat</th><th class="num">IMPs</th><th class="num">VP</th><th class="num hide-m">Boards</th><th></th><th class="hide-m"></th></tr>${rows}</table>`
+                  : `<div class="sum">No match played yet.</div>`}
+    ${todo.length ? `<div class="todo">Still to play: ${todo.map(e => `<span data-robot="${esc(e)}">${esc(e)}</span>`).join(", ")}</div>` : ""}
+    ${ev.resultsUrl ? `<div class="note"><a href="${esc(ev.resultsUrl)}" target="_blank" rel="noopener">The full report: cross table, timing and every board of every match</a></div>` : ""}
+    <div class="note">WBF victory points, 20-point scale. A name opens that robot.</div></div>`;
+}
+
+async function matchView(ev, file) {
+  const r = (ev.results || []).find(x => x.file === file);
+  const head = r ? `<span data-robot="${esc(r.home)}">${esc(r.home)}</span> vs <span data-robot="${esc(r.away)}">${esc(r.away)}</span>` : esc(file);
+  const top = `<div class="top"><a class="back" href="javascript:history.back()">&larr; Back</a><h2>${head}</h2><a class="close" href="#">Close</a></div>`;
+  if (!r) { rv.innerHTML = `<div class="pane">${top}<div class="sum">This match is not in the event.</div></div>`; return; }
+  rv.innerHTML = `<div class="pane">${top}<div class="sum">Reading the boards...</div></div>`;
+  let text = pbnCache[file];
+  if (text == null) {
+    try { const resp = await fetch("event/" + encodeURIComponent(file)); if (!resp.ok) throw new Error(resp.status); text = pbnCache[file] = await resp.text(); }
+    catch (err) { rv.innerHTML = `<div class="pane">${top}<div class="sum">The boards could not be read (${esc(err.message)}).</div></div>`; return; }
+  }
+  if (rvRoute()?.arg !== file) return;   // the reader moved on while it loaded
+  const games = parsePbn(text);
+  const boards = [];
+  for (const g of games) {
+    let b = boards.find(x => x.no === g.Board);
+    if (!b) boards.push(b = { no: g.Board });
+    b[g.Room === "Closed" ? "closed" : "open"] = g;
+  }
+  // IMPs to the home team: its score is N/S's where it sat North (the Open room, normally).
+  const homeScore = g => g && g.ns != null ? (g.North === r.home ? g.ns : -g.ns) : null;
+  let tot = 0;
+  const cell = g => {
+    if (!g) return `<td></td><td class="num"></td>`;
+    const text = g.contractHtml;
+    return `<td><a class="hv" href="${esc(handviewerFromPbn(g))}" title="Open in the BBO handviewer">${text}</a></td><td class="num">${g.ns ?? ""}</td>`;
+  };
+  const rows = boards.map((b, i) => {
+    const ho = homeScore(b.open), hc = homeScore(b.closed);
+    const diff = ho != null && hc != null ? impScale(ho + hc) : null;
+    if (diff != null) tot += diff;
+    const impCell = diff == null ? "" : diff > 0 ? `<span class="win">+${diff}</span>` : diff < 0 ? `<span class="loss">${diff}</span>` : "&ndash;";
+    return `<tr><td>${i + 1}</td>${cell(b.open)}${cell(b.closed)}<td class="num">${impCell}</td></tr>`;
+  }).join("");
+  rv.innerHTML = `<div class="pane">${top}
+    <div class="sum">${esc(ev.title || "")}${ev.title ? " &middot; " : ""}<b>${imps(r.homeImps)} &ndash; ${imps(r.awayImps)}</b> IMPs over ${r.played} boards</div>
+    <a class="dl" href="event/${encodeURIComponent(file)}" download="${esc(file)}">Download ${esc(file)}</a>
+    <table><tr><th>Bd</th><th>Open</th><th class="num">NS</th><th>Closed</th><th class="num">NS</th><th class="num">IMPs ${esc(r.home)}</th></tr>${rows}
+      <tr><td></td><td colspan="4"><b>Net to ${esc(r.home)}</b></td><td class="num"><b>${tot > 0 ? "+" : ""}${tot}</b></td></tr></table>
+    <div class="note">A contract opens the board in the BBO handviewer: the deal, the auction with each robot's explanations, and every card.</div></div>`;
+}
+
+function impScale(d) {
+  const steps = [20, 50, 90, 130, 170, 220, 270, 320, 370, 430, 500, 600, 750, 900, 1100, 1300, 1500, 1750, 2000, 2250, 2500, 3000, 3500, 4000];
+  const a = Math.abs(d);
+  let i = 0;
+  while (i < steps.length && a >= steps[i]) i++;
+  return d < 0 ? -i : i;
+}
+
+// The boards of a PBN: tags, the auction (with its notes) and the play, enough for the board list.
+function parsePbn(text) {
+  const games = [];
+  let g = null, section = null, comment = false, timeTable = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    // {commentary}, on one line or several: the review's {Audit -- ...} after a record, or anyone's.
+    if (comment || line.startsWith("{")) { comment = !line.includes("}"); continue; }
+    if (line.startsWith("%")) {
+      // SeatMatch's time lines before 2026-12-10 (now the PBN tables below): "% PlayTimes S: 1.3 2.1 0.0 2.3 | 1.2 ...",
+      // laid out as the section they belong to. Every other escape line is ignored, as PBN says.
+      const tm = line.match(/^%\s*(PlayTimes|AuctionTimes)\s+([NESW]):\s*(.*)$/);
+      if (tm && g) g[tm[1] === "PlayTimes" ? "playTimes" : "auctionTimes"] =
+        { seat: tm[2], rows: tm[3].split("|").map(r => r.trim().split(/\s+/)) };
+      if (!timeTable) section = null;
+      continue;
+    }
+    if (!line) { if (g && g.Board) { games.push(g); g = null; } section = null; timeTable = null; continue; }
+    const tag = line.match(/^\[(\w+)\s+"(.*)"\]$/);
+    if (tag) {
+      g = g || { notes: {}, auction: [], play: [] };
+      section = null;
+      timeTable = null;
+      if (tag[1] === "Note") { const n = tag[2].match(/^(\d+):(.*)$/); if (n) g.notes[n[1]] = n[2]; }
+      else g[tag[1]] = tag[2];
+      if (tag[1] === "Auction" || tag[1] === "Play") section = tag[1];
+      // PBN 2.1 §5.4/§5.8 (DecisionTimes.cs): one row per token of [Auction]/[Play], in the same order;
+      // the tag value names the columns, and "Time" is the one read.
+      else if (tag[1] === "AuctionTimeTable" || tag[1] === "PlayTimeTable") {
+        const cols = tag[2].split(";").map(c => c.trim().replace(/^[+-]/, "").replace(/\\.*$/, ""));
+        timeTable = { name: tag[1], col: cols.indexOf("Time"), times: [] };
+        (g.timeTables = g.timeTables || {})[tag[1]] = timeTable;
+      }
+      continue;
+    }
+    if (!g || line === "*") continue;
+    if (timeTable) { if (timeTable.col >= 0) timeTable.times.push(line.split(/\s+/)[timeTable.col]); continue; }
+    if (section === "Auction") {
+      for (const t of line.split(/\s+/)) {
+        const n = t.match(/^=(\d+)=$/);
+        if (n) { if (g.auction.length) g.auction[g.auction.length - 1].note = n[1]; }
+        else if (t && t !== "AP" && t !== "*" && t !== "-") g.auction.push({ call: t });
+      }
+    } else if (section === "Play") g.play.push(line.split(/\s+/));
+  }
+  if (g && g.Board) games.push(g);
+  // The time tables in the old lines' shape, four to a row, so the readers below take either.
+  const fours = a => Array.from({ length: Math.ceil(a.length / 4) }, (_, i) => a.slice(4 * i, 4 * i + 4));
+  for (const x of games) {
+    const tt = x.timeTables || {};
+    if (tt.AuctionTimeTable) x.auctionTimes = { seat: x.Auction || x.Dealer, rows: fours(tt.AuctionTimeTable.times) };
+    if (tt.PlayTimeTable) x.playTimes = { seat: x.Play, rows: fours(tt.PlayTimeTable.times) };
+    const sc = (x.Score || "").match(/^(NS|EW)\s+(-?\d+)/);
+    x.ns = sc ? (sc[1] === "NS" ? +sc[2] : -sc[2]) : null;
+    const c = (x.Contract || "").toUpperCase().match(/^([1-7])(NT|N|S|H|D|C)(X{0,2})$/);
+    if (!c) x.contractHtml = "Passed out";
+    else {
+      const strain = c[2].startsWith("N") ? "N" : c[2];
+      const over = (+x.Result || 0) - (+c[1] + 6);
+      x.trump = strain;
+      x.contractHtml = `${c[1]}${strain === "N" ? "NT" : suitSpan(strain)}${c[3]} ${esc(x.Declarer || "")} ${x.Result ? (over === 0 ? "=" : over > 0 ? "+" + over : over) : ""}`;
+    }
+  }
+  return games;
+}
+
+// The BBO handviewer link for one PBN board, as the scoresheet's (HandviewerLink.cs): LIN with the
+// players, the deal, the auction with each explanation as an alert, and the cards in PLAY order --
+// the PBN lists each trick by seat from the opening leader, so the order is rebuilt trick by trick.
+function handviewerFromPbn(g) {
+  const order = ["N", "E", "S", "W"];
+  const hands = {};
+  const deal = (g.Deal || "").match(/^([NESW]):(.*)$/);
+  if (deal) {
+    let seat = order.indexOf(deal[1]);
+    for (const h of deal[2].trim().split(/\s+/)) { hands[order[seat % 4]] = h; seat++; }
+  }
+  const lin = h => { const s = (h || "").split("."); return s.length === 4 ? `S${s[0]}H${s[1]}D${s[2]}C${s[3]}` : ""; };
+  const text = t => String(t || "").normalize("NFD").replace(/\|/g, "/").replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim();
+  const dealer = { S: 1, W: 2, N: 3, E: 4 }[g.Dealer] || 3;
+  const vul = { NS: "n", EW: "e", ALL: "b", BOTH: "b" }[(g.Vulnerable || "").toUpperCase()] || "o";
+  let s = `pn|${["South", "West", "North", "East"].map(k => text(g[k])).join(",")}|`;
+  s += `md|${dealer}${["S", "W", "N"].map(k => lin(hands[k])).join(",")}|rh||ah|Board ${text(g.Board)}|sv|${vul}|`;
+  for (const a of g.auction) {
+    const c = a.call.toUpperCase();
+    const call = c === "PASS" || c === "P" ? "p" : c === "X" ? "d" : c === "XX" ? "r" : c.replace("NT", "N");
+    s += `mb|${call}|`;
+    const note = a.note && g.notes[a.note];
+    const alert = note ? text(note.replace(" :: ", " - ")) : "";
+    if (alert) s += `an|${alert}|`;
+  }
+  // Play: column i of each row is the seat i after the [Play] seat; the trick's winner leads the next.
+  const first = order.indexOf(g.Play);
+  let leader = first;
+  const rank = "23456789TJQKA";
+  if (first >= 0) for (const row of g.play) {
+    const cards = order.map((_, k) => row[(k - first + 4) % 4]);   // by seat N E S W
+    const seq = [];
+    for (let k = 0; k < 4; k++) { const seat = (leader + k) % 4, card = cards[seat]; if (card && /^[SHDC][2-9TJQKA]$/i.test(card)) seq.push({ seat, card: card.toUpperCase() }); }
+    if (!seq.length) break;
+    for (const p of seq) s += `pc|${p.card}|`;
+    if (seq.length < 4) break;
+    let win = seq[0];
+    for (const p of seq.slice(1)) {
+      const better = p.card[0] === win.card[0] ? rank.indexOf(p.card[1]) > rank.indexOf(win.card[1]) : p.card[0] === g.trump && win.card[0] !== g.trump;
+      if (better) win = p;
+    }
+    leader = win.seat;
+  }
+  return "https://www.bridgebase.com/tools/handviewer.html?lin=" + encodeURIComponent(s);
+}
+
+// States can arrive several a second (every card in both rooms); the page draws the newest one at
+// most once per frame. requestAnimationFrame does not run in a background tab, so a tab nobody is
+// looking at does no drawing at all and catches up with one render when it is shown again.
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; render(); });
+}
+
+function connect() {
+  const live = document.getElementById("live");
+  if (ONCE || ARCHIVE) {
+    // One state, no stream: a still for a screenshot (a headless browser never finishes a page
+    // with an open event stream).
+    fetch("state").then(r => r.json()).then(s => { state = s; receivedAt = Date.now(); render(); });
+    return;
+  }
+  const es = new EventSource("events");
+  heardAt = Date.now();
+  es.onopen = () => { live.classList.remove("off"); heardAt = Date.now(); };
+  // SeatMatch's own page sends whole states; the stream host sends a whole one ("full") first and
+  // whenever the scoresheet changes, and only the table part in between, to be merged.
+  es.onmessage = e => {
+    const msg = JSON.parse(e.data);
+    state = msg.full || !state ? msg : Object.assign({}, state, msg);
+    receivedAt = heardAt = Date.now();
+    scheduleRender();
+  };
+  // The match process ends with the match; keep the last state on screen and keep retrying,
+  // so a stream left running picks up the next match on the same port by itself.
+  // The browser retries a dropped stream by itself -- but NOT when a retry is answered with an error
+  // (the proxy's 502 while the live host restarts): then it closes the stream for good and the page
+  // freezes on its last state, clocks still ticking, until F5. So reopen it ourselves.
+  es.onerror = () => {
+    live.classList.add("off");
+    if (es.readyState === EventSource.CLOSED) reconnect(es);
+  };
+  // The stream host sends the number of open streams on connect and every 15 s; SeatMatch's own
+  // server never does, so the counter stays hidden there.
+  es.addEventListener("viewers", e => {
+    heardAt = Date.now();
+    const n = parseInt(e.data, 10);
+    document.getElementById("viewers").textContent =
+      Number.isFinite(n) && n > 0 ? ` · ${n} watching` : "";
+  });
+  stream = es;
+}
+
+// The stream as it stands, when anything last came down it, and the pending reopen.
+let stream = null, heardAt = 0, reopenTimer = null, reopenDelay = 2000;
+function reconnect(es) {
+  if (es !== stream || reopenTimer) return;
+  try { es.close(); } catch (_) { }
+  reopenTimer = setTimeout(() => {
+    reopenTimer = null;
+    reopenDelay = Math.min(reopenDelay * 2, 30000);   // a host that stays down is not hammered
+    connect();
+  }, reopenDelay);
+}
+// A stream can also go silent without an error (a proxy that keeps the socket and drops the data).
+// The live host speaks at least every 15 s, so 45 s of nothing is a dead stream. SeatMatch's own
+// server sends no heartbeat, so this only watches a stream that has had one ("watching" shown).
+setInterval(() => {
+  if (!stream || reopenTimer || ONCE) return;
+  if (stream.readyState === EventSource.OPEN) reopenDelay = 2000;
+  if (document.getElementById("viewers").textContent && Date.now() - heardAt > 45000) reconnect(stream);
+}, 5000);
+connect();
+</script>
+</body>
+</html>

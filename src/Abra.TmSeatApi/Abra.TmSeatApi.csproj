@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../SeatApi/SeatApi.csproj" />
+    <InternalsVisibleTo Include="Abra.TmSeatApi.Tests" />
+    <Using Include="SeatApi" />
+    <Using Include="Abra.TmSeatApi" />
+    <Content Include="../Abra.MatchControl/Systems/**/carding.json" Link="Systems/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

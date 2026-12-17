@@ -1,0 +1,68 @@
+{
+  "system": "QPlus",
+  "robots": [
+    "QPlus"
+  ],
+  "cards": [
+    "QPlus-21GF"
+  ],
+  "nearest": {
+    "QPlus-21GF": [
+      "21GF"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": true,
+      "fromDoubleton": null,
+      "fromThreeSmall": "top",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": true,
+      "fromDoubleton": null,
+      "fromThreeSmall": "top",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "onDeclarersLead": {
+      "suit": "count",
+      "notrump": "count"
+    },
+    "discards": {
+      "suit": null,
+      "notrump": null
+    },
+    "attitude": "highEncourages",
+    "count": "highLowEven",
+    "residualCount": true,
+    "countInTrumps": null,
+    "trumpSignal": "none",
+    "evenCountCard": "secondHighest",
+    "signalTricks": 0,
+    "countOnKingQueenLead": null,
+    "suitPreferenceOnAceLead": null,
+    "suitPreferenceWhenGivingRuff": null
+  },
+  "reads": {
+    "honourLeads": null,
+    "lengthLeads": null,
+    "attitude": null,
+    "count": null
+  }
+}

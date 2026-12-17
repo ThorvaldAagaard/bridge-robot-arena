@@ -1,0 +1,87 @@
+{
+  "system": "BBOGib",
+  "robots": [
+    "BBOGib",
+    "OpenBridge"
+  ],
+  "cards": [
+    "GIB-BBO"
+  ],
+  "nearest": {
+    "GIB-BBO": [
+      "21GF"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": "low",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "top",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "king",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": "low",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "lowest",
+      "fromHxx": "lowest",
+      "holdings": {
+        "KQT9": "Q"
+      }
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "none"
+    },
+    "onDeclarersLead": {
+      "suit": "count",
+      "notrump": "count"
+    },
+    "discards": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "attitude": "highEncourages",
+    "count": "highLowEven",
+    "residualCount": null,
+    "countInTrumps": null,
+    "discourageForRuff": "void",
+    "trumpSignal": "none",
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": null,
+    "suitPreferenceOnAceLead": null,
+    "suitPreferenceWhenGivingRuff": null,
+    "smithEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "fosterEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "oddEvenDiscards": {
+      "suit": false,
+      "notrump": false
+    },
+    "trumpSuitPreference": false,
+    "specialCarding": false
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": null,
+    "attitude": false,
+    "count": false
+  }
+}

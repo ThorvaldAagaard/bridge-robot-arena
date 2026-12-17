@@ -1,0 +1,32 @@
+# Optional: shows memory, CPU and image of the robots that run in Docker on this computer, on their cards in Match Control.
+#   docker compose -f docker-compose.yml -f docker-compose.docker.yml up -d
+#
+# Whoever can use Docker controls the whole computer, so Match Control does not get that. A small helper, docker-view, looks for
+# it. The helper takes no orders, cannot be reached from outside, and tells only the containers' names, images, memory and CPU.
+services:
+  match-control:
+    environment:
+      DOCKER_VIEW_URL: http://docker-view:8096/
+    networks: [default, docker-view]
+
+  docker-view:
+    image: ghcr.io/thorvaldaagaard/abra-match-control:${ABRA_VERSION:-latest}
+    restart: unless-stopped
+    entrypoint: ["dotnet", "Abra.MatchControl.dll", "--docker-view"]
+    user: "0:0"   # Docker's socket belongs to root; every other right is taken away below
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    environment: { DOTNET_EnableDiagnostics: "0" }
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    networks: [docker-view]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8096 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+
+networks:
+  docker-view:
+    internal: true   # no way in or out

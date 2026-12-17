@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Past matches · ABRA Match Control</title>
+<link rel="stylesheet" href="match-control.css">
+</head>
+<body>
+<header>
+  <h1>ABRA Match Control</h1>
+  <nav><a href="./">Matches</a><a href="engines.html">Robots</a><a href="past.html" aria-current="page">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
+</header>
+<main class="wide">
+  <section>
+    <h2>Past matches on the live page</h2>
+    <p class="note">Everyone who visits the live page can see these. Delete takes a match off that list; the match and its PBN file
+      stay under Matches here.</p>
+    <div id="list"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let live = '';
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(path, opts) {
+  const r = await fetch(path, opts), t = await r.text();
+  if (r.ok) return t ? JSON.parse(t) : null;
+  let msg = t;
+  try { const j = JSON.parse(t); msg = j.detail || j.title || t; } catch { }
+  throw new Error(msg || r.statusText);
+}
+async function load() {
+  const matches = await api('/api/past');
+  const when = ms => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const imps = x => Math.round(x * 100) / 100;
+  $('list').innerHTML = !matches.length ? '<div class="note">No finished matches yet.</div>'
+    : '<table><thead><tr><th>Finished</th><th>Match</th><th>Result</th><th>Boards</th><th></th></tr></thead><tbody>' + matches.map(m => {
+      const name = `${esc(m.home)} v ${esc(m.away)}`;
+      return `<tr><td>${esc(when(m.finishedAt))}</td>
+        <td>${live ? `<a href="${esc(live + 'past/' + encodeURIComponent(m.id) + '/')}" target="_blank" rel="noopener">${name}</a>` : name}${m.title ? `<div class="note">${esc(m.title)}</div>` : ''}</td>
+        <td>${m.duplicate ? `${imps(m.homeImps)} – ${imps(m.awayImps)}` : `N/S ${m.homeScore}`}</td><td>${m.boards}</td>
+        <td><button class="small stop" type="button" data-id="${esc(m.id)}" data-name="${name}, ${esc(when(m.finishedAt))}">Delete</button></td></tr>`;
+    }).join('') + '</tbody></table>';
+}
+const failed = e => { $('list').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; };
+$('list').addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-id]');
+  if (!b || !confirm(`Delete this match from the live page's list?\n\n${b.dataset.name}\n\nThe match and its PBN file stay in Match Control.`)) return;
+  b.disabled = true;
+  try { await api('/api/past/' + encodeURIComponent(b.dataset.id), { method: 'DELETE' }); await load(); }
+  catch (e) { alert(e.message); b.disabled = false; }
+});
+(async () => {
+  const c = await api('/api/config');
+  if (c.publicUrl) { live = c.publicUrl.replace(/\/?$/, '/'); $('liveLink').href = c.publicUrl; $('liveLink').hidden = false; }
+  $('about').textContent = c.title;
+  $('signOut').hidden = !c.signIn;
+  await load();
+})().catch(failed);
+</script>
+<footer class="about"><span id="about">ABRA &ndash; Aagaard's Bridge Robot Arena</span>
+  <form id="signOut" method="post" action="/logout" hidden><button class="small">Sign out</button></form></footer>
+</body>
+</html>

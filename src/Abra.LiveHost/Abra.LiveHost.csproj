@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <!-- No project references: the host relays the state SeatMatch publishes and never reads a deal. -->
+  <ItemGroup>
+    <Compile Include="../Shared/AbraInfo.cs" Link="Shared/AbraInfo.cs" />
+    <Compile Include="../Shared/CliArgs.cs" Link="Shared/CliArgs.cs" />
+    <Compile Include="../Shared/PbnBoardNumbers.cs" Link="Shared/PbnBoardNumbers.cs" />
+    <!-- The same page SeatMatch serves for its own watch flag, so the two cannot drift apart. -->
+    <EmbeddedResource Include="../Abra.SeatMatch/Watch/watch.html" LogicalName="Abra.LiveHost.watch.html" Link="Watch/watch.html" />
+    <EmbeddedResource Include="request.html" LogicalName="Abra.LiveHost.request.html" />
+    <EmbeddedResource Include="dds/out.js" LogicalName="Abra.LiveHost.dds.out.js" />
+    <EmbeddedResource Include="dds/dds.js" LogicalName="Abra.LiveHost.dds.dds.js" />
+  </ItemGroup>
+</Project>

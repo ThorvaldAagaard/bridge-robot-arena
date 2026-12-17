@@ -1,0 +1,60 @@
+{
+  "system": "StrongPass",
+  "robots": [
+    "BRL-StrongPass"
+  ],
+  "leads": {
+    "suit": {
+      "fromAK": null,
+      "touchingHonours": null,
+      "length": null,
+      "secondFromNothing": null,
+      "fromDoubleton": null,
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": null,
+      "touchingHonours": null,
+      "length": null,
+      "secondFromNothing": null,
+      "fromDoubleton": null,
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": null,
+      "notrump": null
+    },
+    "onDeclarersLead": {
+      "suit": null,
+      "notrump": null
+    },
+    "discards": {
+      "suit": null,
+      "notrump": null
+    },
+    "attitude": null,
+    "count": null,
+    "residualCount": null,
+    "countInTrumps": null,
+    "trumpSignal": null,
+    "evenCountCard": null,
+    "signalTricks": null,
+    "countOnKingQueenLead": null,
+    "suitPreferenceOnAceLead": null,
+    "suitPreferenceWhenGivingRuff": null
+  },
+  "reads": {
+    "honourLeads": null,
+    "lengthLeads": null,
+    "attitude": null,
+    "count": null
+  }
+}

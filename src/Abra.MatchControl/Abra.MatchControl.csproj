@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <Using Include="SeatApi" />
+    <ProjectReference Include="../SeatApi/SeatApi.csproj" />
+    <Compile Include="../Shared/AbraInfo.cs" Link="Shared/AbraInfo.cs" />
+    <Compile Include="../Shared/PbnBoardNumbers.cs" Link="Shared/PbnBoardNumbers.cs" />
+    <InternalsVisibleTo Include="Abra.MatchControl.Tests" />
+    <Content Update="engines.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Systems/**/carding.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

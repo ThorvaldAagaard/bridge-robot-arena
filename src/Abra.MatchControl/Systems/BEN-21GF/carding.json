@@ -1,0 +1,85 @@
+{
+  "system": "BEN-21GF",
+  "robots": [
+    "BEN",
+    "BENCB",
+    "BBOBen",
+    "Rusty"
+  ],
+  "cards": [
+    "BEN-21GF",
+    "BEN-SAYC",
+    "BEN-UCBC",
+    "Rusty"
+  ],
+  "nearest": {
+    "BEN-21GF": [
+      "21GF"
+    ],
+    "BEN-SAYC": [
+      "SAYC"
+    ],
+    "BEN-UCBC": [
+      "BEN-21GF",
+      "21GF"
+    ],
+    "Rusty": [
+      "GIB-BBO",
+      "21GF"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "thirdFifth",
+      "secondFromNothing": false,
+      "fromDoubleton": "top",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": "lowest"
+    },
+    "notrump": {
+      "fromAK": null,
+      "touchingHonours": "top",
+      "length": "fourthBestFromHonours",
+      "secondFromNothing": true,
+      "fromDoubleton": "top",
+      "fromThreeSmall": "middle",
+      "fromFourSmall": "second",
+      "fromFiveSmall": "second",
+      "fromHxx": "second"
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "onDeclarersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "discards": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "attitude": null,
+    "count": null,
+    "residualCount": false,
+    "countInTrumps": false,
+    "trumpSignal": "none",
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": false,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": false
+  },
+  "reads": {
+    "honourLeads": null,
+    "lengthLeads": null,
+    "attitude": false,
+    "count": false
+  }
+}

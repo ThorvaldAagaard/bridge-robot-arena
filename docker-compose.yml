@@ -1,0 +1,69 @@
+# ABRA - Aagaard's Bridge Robot Arena: Match Control, the live page and two sample robots.
+# This file is all you need: "docker compose up -d" downloads the rest. Settings go in a file named .env beside it.
+name: abra
+
+services:
+  match-control:
+    image: ghcr.io/thorvaldaagaard/abra-match-control:${ABRA_VERSION:-1.0.0}
+    restart: unless-stopped
+    depends_on:
+      data-owner: { condition: service_completed_successfully }
+      live-host: { condition: service_started }
+    user: "${ABRA_UID:-1000}:${ABRA_GID:-1000}"
+    ports:
+      # Only this computer, unless .env says otherwise. Set CONTROL_PASSWORD before you open it to others.
+      - "${CONTROL_ADDRESS:-127.0.0.1}:8097:8097"
+    environment:
+      TZ: ${TZ:-Europe/Copenhagen}
+      CONTROL_PASSWORD: ${CONTROL_PASSWORD:-}
+      LIVEHOST_PUBLISH_URL: http://live-host:8098/
+      CADABRA_URL: http://cadabra:8095/
+      LIVEHOST_PUBLIC_URL: ${LIVE_PAGE_URL:-http://localhost:8099/}
+      DISCORD_LIVE_WEBHOOK: ${DISCORD_LIVE_WEBHOOK:-}
+      MAX_PARALLEL_MATCHES: ${MAX_PARALLEL_MATCHES:-4}
+    # Robots' bearer tokens (engines.json "tokenEnv") and the mail settings are read from .env by their own names.
+    env_file: [{ path: .env, required: false }]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["./data/match-control:/data"]
+
+  live-host:
+    image: ghcr.io/thorvaldaagaard/abra-live-host:${ABRA_VERSION:-1.0.0}
+    restart: unless-stopped
+    depends_on:
+      data-owner: { condition: service_completed_successfully }
+    user: "${ABRA_UID:-1000}:${ABRA_GID:-1000}"
+    ports: ["8099:8099"]   # the public page; port 8098, where matches are published, stays inside
+    environment:
+      TZ: ${TZ:-Europe/Copenhagen}
+      CARD_PAGE_URL: ${CARD_PAGE_URL:-}
+      DISCORD_INVITE_URL: ${DISCORD_INVITE_URL:-}
+    volumes: ["./data/live-host:/data"]
+
+  # Cadabra - calculate, analyse, diagnose: the report on each finished match. Leave it out (and CADABRA_URL) to do without.
+  cadabra:
+    image: ghcr.io/thorvaldaagaard/cadabra:${ABRA_VERSION:-1.0.0}
+    restart: unless-stopped
+    cpus: 2
+    mem_limit: 2g
+
+  # Runs once at every start: Docker on Linux creates the data folders as root, and ABRA does not run as root.
+  data-owner:
+    image: ghcr.io/thorvaldaagaard/abra-live-host:${ABRA_VERSION:-1.0.0}
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["chown", "-R", "${ABRA_UID:-1000}:${ABRA_GID:-1000}", "/data"]
+    healthcheck: { disable: true }
+    # Each folder by itself: naming it here makes Docker create it before it is given away.
+    volumes: ["./data/match-control:/data/match-control", "./data/live-host:/data/live-host"]
+
+  robot-a:
+    image: ghcr.io/thorvaldaagaard/abra-sample-robot:${ABRA_VERSION:-1.0.0}
+    restart: unless-stopped
+    command: ["Robot A"]
+    init: true
+
+  robot-b:
+    image: ghcr.io/thorvaldaagaard/abra-sample-robot:${ABRA_VERSION:-1.0.0}
+    restart: unless-stopped
+    command: ["Robot B"]
+    init: true

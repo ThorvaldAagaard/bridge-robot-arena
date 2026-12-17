@@ -1,0 +1,1091 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ABRA Match Control</title>
+<!--
+  The colours are the live page's (Abra.SeatMatch/Watch/watch.html) and the request page's
+  (Abra.LiveHost/request.html), so Match Control reads as part of the same site.
+-->
+<link rel="stylesheet" href="match-control.css">
+</head>
+<body>
+<header>
+  <h1>ABRA Match Control</h1>
+  <nav><a href="./" aria-current="page">Matches</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
+</header>
+<main>
+  <div class="stack">
+    <section>
+      <div class="tabs"><button type="button" id="tabMatch" class="on">One match</button><button type="button" id="tabRr">Round robin</button></div>
+      <form id="rrForm" hidden>
+        <label>Robots (every pair plays one match; the one listed first is home)</label>
+        <div class="field" id="rrEngines"></div>
+
+        <label>Boards</label>
+        <div class="check"><input type="radio" name="rrSource" value="gen" id="rrSrcGen" checked><label for="rrSrcGen" style="margin:0;color:var(--text);font-size:14px">Generated deals</label></div>
+        <div class="check"><input type="radio" name="rrSource" value="pbn" id="rrSrcPbn"><label for="rrSrcPbn" style="margin:0;color:var(--text);font-size:14px">From a PBN file</label></div>
+        <div class="row">
+          <div><label for="rrBoards">Boards per match</label><input id="rrBoards" name="boards" type="number" min="1" max="2000" value="32" required></div>
+          <div id="rrGenBox"><label for="rrSeed">Seed (blank = new random boards)</label><input id="rrSeed" name="seed" maxlength="60" placeholder="random" title="BigDeal seed: the same seed deals the same boards, numbered from 1"></div>
+          <div id="rrStartBox" hidden><label for="rrStart">First board of the file</label><input id="rrStart" name="start" type="number" min="1" value="1"></div>
+        </div>
+        <div id="rrPbnBox" hidden><label for="rrPbn">PBN file</label><input id="rrPbn" name="pbn" type="file" accept=".pbn"></div>
+        <div class="check"><input type="checkbox" id="rrNewBoards" name="newBoards"><label for="rrNewBoards" style="margin:0;color:var(--text);font-size:14px">New boards in each round</label></div>
+        <div class="note">Off: every match plays the same boards, so a board compares across opponents. On: round <i>r</i> plays the next set of boards.</div>
+        <div id="rrPlan" class="msg note"></div>
+
+        <label for="rrTitle">Event title on the live page</label>
+        <input id="rrTitle" name="title" placeholder="Robot Round Robin">
+        <div class="bridgerez" hidden>
+          <label for="rrBridgerez">BridgeRez event (blank = not sent)</label><input id="rrBridgerez" name="bridgerezEvent" maxlength="80" placeholder="robots-my-cup">
+          <div class="note">Every room of every match is sent to bridgerez.com as soon as it is played, where everyone can see it.</div>
+        </div>
+        <div class="row">
+          <div><label for="rrPace">Pace (ms)</label><input id="rrPace" name="pace" type="number" min="0" max="10000" value="200"></div>
+          <div><label for="rrTime">Thinking time a board (s)</label><input id="rrTime" name="timePerBoard" type="number" min="0" max="3600" value="120"></div>
+          <div><label for="rrBreak">Break after a match (s)</label><input id="rrBreak" name="breakSeconds" type="number" min="0" max="3600" value="60"></div>
+        </div>
+        <div class="check"><input type="checkbox" id="rrStream" name="stream" checked><label for="rrStream" style="margin:0;color:var(--text);font-size:14px">Stream, with the standings, to the live page</label></div>
+        <div class="check"><input type="checkbox" id="rrPool" name="parallel" checked><label for="rrPool" style="margin:0;color:var(--text);font-size:14px" title="The matches play in the parallel pool, as many at once as the robots and this computer allow. Streamed: one of them at a time is on the live page.">Matches in parallel (one on the live page at a time)</label></div>
+        <div class="check"><input type="checkbox" id="rrParallel" name="parallelRooms" checked><label for="rrParallel" style="margin:0;color:var(--text);font-size:14px">Both rooms at once</label></div>
+        <div class="check"><input type="checkbox" id="rrIndependent" name="independentRooms"><label for="rrIndependent" style="margin:0;color:var(--text);font-size:14px">Each table at its own pace</label></div>
+        <div style="margin-top:12px"><button class="primary" type="submit" id="rrSubmit">Queue the round robin</button></div>
+        <div id="rrMsg" class="msg"></div>
+      </form>
+      <form id="form">
+        <div class="row">
+          <div><label for="home">Home (N/S in the Open room)</label><select id="home" name="home"></select></div>
+          <div><label for="away">Away</label><select id="away" name="away"></select></div>
+        </div>
+        <div class="row">
+          <div><label for="homeCard">Home plays</label><select id="homeCard" name="homeCard"></select></div>
+          <div><label for="awayCard">Away plays</label><select id="awayCard" name="awayCard"></select></div>
+        </div>
+        <div id="engineNote" class="note"></div>
+        <div id="cardMap" class="cardmap" hidden></div>
+        <div id="check" class="msg note"></div>
+
+        <label>Boards</label>
+        <div class="check"><input type="radio" name="source" value="gen" id="srcGen" checked><label for="srcGen" style="margin:0;color:var(--text);font-size:14px">Generated deals</label></div>
+        <div class="check"><input type="radio" name="source" value="pbn" id="srcPbn"><label for="srcPbn" style="margin:0;color:var(--text);font-size:14px">From a PBN file</label></div>
+        <div class="row">
+          <div><label for="boards">How many</label><input id="boards" name="boards" type="number" min="1" max="2000" value="8" required></div>
+          <div id="genBox"><label for="seed">Seed (blank = new random boards)</label><input id="seed" name="seed" maxlength="60" placeholder="random" title="BigDeal seed: the same seed deals the same boards, numbered from 1"></div>
+          <div id="startBox" hidden><label for="start">First board of the file</label><input id="start" name="start" type="number" min="1" value="1"></div>
+        </div>
+        <div id="pbnBox" hidden><label for="pbn">PBN file</label><input id="pbn" name="pbn" type="file" accept=".pbn"></div>
+
+        <details id="tour">
+          <summary>Part of a tournament</summary>
+          <div class="note">ABRA plays the match and passes on what you write here. Who meets whom you decide yourself, so any kind of
+            tournament will do. Everything is optional.</div>
+          <div class="row">
+            <div style="flex:2"><label for="tournament">Tournament</label><input id="tournament" name="tournament" maxlength="60" placeholder="Winter Cup"></div>
+            <div><label for="round">Round</label><input id="round" name="round" type="number" min="1" max="999"></div>
+            <div><label for="stage">Stage</label><input id="stage" name="stage" list="stages" maxlength="60" placeholder="Swiss"></div>
+          </div>
+          <datalist id="stages"><option>Round robin<option>Swiss<option>Quarter-final<option>Semi-final<option>Final</datalist>
+          <div class="row">
+            <div><label for="homeTeam">Home team's name</label><input id="homeTeam" name="homeTeam" maxlength="60" placeholder="as the robot"></div>
+            <div><label for="awayTeam">Away team's name</label><input id="awayTeam" name="awayTeam" maxlength="60" placeholder="as the robot"></div>
+          </div>
+          <div class="row">
+            <div><label for="homeCarry">Carry-over, home (IMPs)</label><input id="homeCarry" name="homeCarry" type="number" min="0" max="1000" step="any" placeholder="0"></div>
+            <div><label for="awayCarry">Carry-over, away (IMPs)</label><input id="awayCarry" name="awayCarry" type="number" min="0" max="1000" step="any" placeholder="0"></div>
+          </div>
+          <div class="bridgerez" hidden>
+            <label for="bridgerezEvent">BridgeRez event (blank = not sent)</label><input id="bridgerezEvent" name="bridgerezEvent" maxlength="80" placeholder="robots-my-cup">
+            <div class="note">Every room is sent to bridgerez.com as soon as it is played, where everyone can see it.</div>
+            <div class="check"><input type="checkbox" id="lastMatch" name="lastMatch"><label for="lastMatch" style="margin:0;color:var(--text);font-size:14px">Last match: tell BridgeRez that the tournament is over</label></div>
+          </div>
+        </details>
+
+        <label for="title">Title on the live page</label>
+        <input id="title" name="title" placeholder="Home v Away">
+        <div class="row">
+          <div><label for="pace">Pace (ms between decisions)</label><input id="pace" name="pace" type="number" min="0" max="10000" value="200"></div>
+          <div><label for="timePerBoard">Thinking time a board (s)</label><input id="timePerBoard" name="timePerBoard" type="number" min="0" max="3600" value="120"></div>
+        </div>
+        <div class="check"><input type="checkbox" id="stream" name="stream" checked><label for="stream" style="margin:0;color:var(--text);font-size:14px">Stream to the live page</label></div>
+        <div class="check"><input type="checkbox" id="parallelRooms" name="parallelRooms" checked><label for="parallelRooms" style="margin:0;color:var(--text);font-size:14px">Both rooms at once</label></div>
+        <div class="check"><input type="checkbox" id="independentRooms" name="independentRooms"><label for="independentRooms" style="margin:0;color:var(--text);font-size:14px">Each table at its own pace</label></div>
+        <div class="check"><input type="checkbox" id="liveDd" name="liveDd"><label for="liveDd" style="margin:0;color:var(--text);font-size:14px">Double dummy on the live tables</label></div>
+        <div class="check" id="useBackupRow" hidden><input type="checkbox" id="useBackup" name="useBackup"><label for="useBackup" id="useBackupLabel" style="margin:0;color:var(--text);font-size:14px">Use backup servers</label></div>
+        <div class="check" id="ignoreHoursRow" hidden><input type="checkbox" id="ignoreHours" name="ignoreHours"><label for="ignoreHours" id="ignoreHoursLabel" style="margin:0;color:var(--text);font-size:14px">Play also outside the robots' opening hours</label></div>
+        <div class="check"><input type="checkbox" id="mailOwners" name="mailOwners"><label for="mailOwners" id="mailOwnersLabel" style="margin:0;color:var(--text);font-size:14px">Mail the owners the result</label></div>
+        <div class="note">Untick "both rooms" for a robot that answers one request at a time. "Own pace": a table goes on to its next board without waiting for the slower one, so the live page's two tables may show different boards (ticked by itself when the pace is 0).</div>
+        <div style="margin-top:12px"><button class="primary" type="submit" id="submit">Add to queue</button></div>
+        <div id="formMsg" class="msg"></div>
+      </form>
+    </section>
+
+  </div>
+
+  <div class="stack">
+    <section id="siteBox" hidden><div class="msg warn" id="siteError"></div></section>
+    <section id="liveMsgBox" hidden>
+      <h2>Live page message</h2>
+      <form id="liveMsgForm">
+        <textarea id="liveMsg" rows="2" maxlength="300" style="width:100%" placeholder="e.g. The next round starts on Monday at 20:00."></textarea>
+        <button type="submit">Set</button> <button type="button" id="liveMsgClear" class="small">Clear</button>
+        <span id="liveMsgState" class="note"></span>
+      </form>
+      <div class="note">Shown on the live page's finished card and on its idle page, above what streams next. Once nothing is
+        running or queued and no tournament is in progress, the page drops the last match's card for the idle page:
+        this message, and that requests are welcome.</div>
+    </section>
+    <section id="requestsBox" hidden>
+      <h2>Requests from the live page <span id="requestCount" class="note"></span></h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Match</th><th>Boards</th><th>From</th><th>Asked</th><th>Status</th><th></th></tr></thead>
+          <tbody id="requests"></tbody>
+        </table>
+      </div>
+      <div class="note">Accept opens the request with every setting editable: cards, boards, seed, pace, thinking time, rooms and owner mail
+        (pace, time and rooms start from the form on the left). Accept and queue there queues it at once, streamed.
+        Visitors can choose among all your robots, except the closed ones.</div>
+      <div id="requestMsg" class="msg"></div>
+      <dialog id="acceptDlg">
+        <form id="acceptForm" method="dialog">
+          <h2 id="accTitle"></h2>
+          <div id="accAsked" class="asked"></div>
+          <div class="row">
+            <div><label for="accHomeCard">Home plays</label><select id="accHomeCard" style="border-left:4px solid var(--home)"></select></div>
+            <div><label for="accAwayCard">Away plays</label><select id="accAwayCard" style="border-left:4px solid var(--away)"></select></div>
+          </div>
+          <div id="accCardMap" class="cardmap" hidden></div>
+          <div class="row">
+            <div><label for="accBoards">Boards (1-2000)</label><input id="accBoards" type="number" min="1" max="2000" required></div>
+            <div id="accSeedBox"><label for="accSeed">Seed (blank = new random boards)</label><input id="accSeed" type="text"></div>
+          </div>
+          <div id="accSource" class="note"></div>
+          <div class="row">
+            <div><label for="accPace">Pace (ms between decisions)</label><input id="accPace" type="number" min="0" max="10000"></div>
+            <div><label for="accTime">Thinking time a board (s)</label><input id="accTime" type="number" min="0" max="3600"></div>
+          </div>
+          <div class="check"><input type="checkbox" id="accParallel"><label for="accParallel">Both rooms at once</label></div>
+          <div class="check"><input type="checkbox" id="accIndependent"><label for="accIndependent">Each table at its own pace</label></div>
+          <div class="check"><input type="checkbox" id="accMail"><label for="accMail" id="accMailLabel"></label></div>
+          <div class="check"><input type="checkbox" id="accStream"><label for="accStream">On the live page (untick: the parallel pool, beside the streamed match; on air when the page is idle)</label></div>
+          <div id="accMsg" class="msg"></div>
+          <div class="buttons">
+            <button type="button" id="accCancel">Cancel</button>
+            <button type="submit" class="resume" id="accGo">Accept and queue</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+    <section id="eventsBox" hidden>
+      <h2>Round robins</h2>
+      <div id="events"></div>
+    </section>
+    <section>
+      <h2>Matches <span id="jobCount" class="note"></span></h2>
+      <div class="filters">
+        <input id="jobFilter" type="search" placeholder="Filter: robot, title, file…" aria-label="Filter matches">
+        <div class="tabs" id="jobTabs" role="tablist">
+          <button type="button" data-tab="all">All</button>
+          <button type="button" data-tab="active" title="Queued or running">Active</button>
+          <button type="button" data-tab="attention" title="Stopped, interrupted or failed and not closed, or finished with void boards: something can still be done">Needs attention</button>
+          <button type="button" data-tab="finished">Finished</button>
+        </div>
+        <span class="check"><input id="showArchived" type="checkbox"><label for="showArchived">Show archived</label></span>
+        <button class="small" id="archiveOld" type="button" title="Archive every finished or closed match that ended more than 7 days ago (not one with void boards to replay)">Archive older than 7 days</button>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Match</th><th>Boards</th><th>State</th><th>Result</th><th>Started</th><th></th></tr></thead>
+          <tbody id="jobs"></tbody>
+        </table>
+      </div>
+    </section>
+    <section id="detail" hidden>
+      <h2 id="detailTitle"></h2>
+      <div class="note" id="detailVersions"></div>
+      <div class="controls" id="detailControls"></div>
+      <div id="detailWarn" class="msg warn"></div>
+      <div class="files" id="files"></div>
+      <div id="analysis"></div>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let engines = [], selected = null, logNext = 0, logFor = null;
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function when(iso) { if (!iso) return ''; const d = new Date(iso); return d.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }); }
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) {
+    // Results.BadRequest("...") sends a JSON string and Results.Problem a problem object: show their text,
+    // not "\"quoted\"" JSON.
+    let msg = await r.text();
+    try { const j = JSON.parse(msg); msg = typeof j === 'string' ? j : (j?.detail || j?.title || msg); } catch { }
+    throw new Error(msg || r.statusText);
+  }
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+
+let onDiscord = '';   // what is said of Discord when its webhook is set (DISCORD_LIVE_WEBHOOK)
+let liveUrl = null;   // the live page (LIVEHOST_PUBLIC_URL); it shows the one streamed match
+async function loadConfig() {
+  const c = await api('/api/config');
+  for (const box of document.querySelectorAll('.bridgerez')) box.hidden = !c.bridgerez;
+  if (c.discord) onDiscord = ' The start and the result are posted on Discord.';
+  if (c.publicUrl) { liveUrl = c.publicUrl; $('liveLink').href = c.publicUrl; $('liveLink').hidden = false; }
+  if (!c.stream) { $('stream').checked = false; $('stream').disabled = true; }
+  else { $('liveMsgBox').hidden = false; loadLiveMessage(); }
+}
+
+// Only when something is wrong: the tournament site that is told of its matches does not take the updates.
+async function loadSite() {
+  const s = await api('/api/site');
+  $('siteBox').hidden = !s.error;
+  $('siteError').textContent = s.error ? `Tournament site: ${s.error} The matches play on.` : '';
+}
+
+// The organiser's message on the live page (the live host's next.txt), read back from the host.
+async function loadLiveMessage() {
+  try {
+    const r = await api('/api/live-message');
+    $('liveMsg').value = r.message || '';
+    $('liveMsgState').textContent = r.message ? 'On the live page.' : 'No message.';
+  } catch (e) { $('liveMsgState').textContent = e.message; }
+}
+async function setLiveMessage(text) {
+  const fd = new FormData(); fd.append('text', text);
+  try { await api('/api/live-message', { method: 'POST', body: fd }); await loadLiveMessage(); }
+  catch (e) { $('liveMsgState').textContent = e.message; }
+}
+
+async function loadEngines() {
+  // Alphabetical, whatever the order in engines.json.
+  engines = (await api('/api/engines')).sort((x, y) => x.name.localeCompare(y.name, 'en', { sensitivity: 'base' }));
+  for (const sel of [$('home'), $('away')]) {
+    sel.innerHTML = engines.map(e => `<option>${esc(e.name)}</option>`).join('');
+  }
+  // Default: the first two that can play ("hours": "closed" ones cannot).
+  const open = engines.filter(e => e.hours?.toLowerCase() !== 'closed');
+  // ?home=<name>: the Robots page's "Play a match with ...".
+  const asked = new URLSearchParams(location.search).get('home');
+  const home = open.find(e => e.name === asked) ?? open[0];
+  const away = open.find(e => e !== home);
+  if (home) $('home').value = home.name;
+  if (away) $('away').value = away.name;
+  // An engine with more than one card gets a picker, shown once it is ticked: its matches play that card.
+  // "+ card" enters it again on another card: a second entrant, which meets the first too.
+  $('rrEngines').innerHTML = engines.map(e => {
+    const pick = (e.cards?.cards ?? []).length > 1
+      ? ` ${rrCardPicker(e.name, defaultCardOf(e.name), true)} <button type="button" class="rrAdd" hidden title="Enter ${esc(e.name)} again on another card: a second entrant">+ card</button>` : '';
+    return `<label title="${esc(e.note)}"><input type="checkbox" value="${esc(e.name)}">${esc(e.name)}${pick}</label>`;
+  }).join('');
+  onPick();
+}
+
+// The cards an engine can be entered with (EngineCards: its GET /, engines.json "cards", else its one default card).
+function cardsOf(name) { return engines.find(e => e.name === name)?.cards?.cards ?? []; }
+function defaultCardOf(name) { return engines.find(e => e.name === name)?.cards?.default ?? ''; }
+function fillCards(side) {
+  const name = $(side).value, cards = cardsOf(name), def = defaultCardOf(name);
+  const sel = $(side + 'Card');
+  sel.innerHTML = cards.map(c => `<option value="${esc(c)}">${esc(c)}${c === def ? ' (default)' : ''}</option>`).join('');
+  sel.value = def;
+  sel.disabled = cards.length <= 1;
+  const src = engines.find(e => e.name === name)?.cards?.source;
+  sel.title = src ? `from ${src}` : '';
+}
+
+async function onPick() {
+  fillCards('home'); fillCards('away');
+  await onCard();
+}
+
+async function onCard() {
+  const h = $('home').value, a = $('away').value;
+  const hc = $('homeCard').value, ac = $('awayCard').value;
+  const notes = [h, a].map(n => engines.find(e => e.name === n)).filter(e => e && e.note).map(e => `${e.name}: ${e.note}`);
+  $('engineNote').textContent = notes.join(' · ');
+  $('title').placeholder = `${h} v ${a}`;
+  mailOwnersLabel(h, a);
+  // An engine with hours (or "closed"): offer to force the match regardless; off again on every new pick.
+  const timed = [...new Set([h, a])].map(n => engines.find(e => e.name === n)).filter(e => e && e.hours);
+  // An engine with a backupUrl (BBAZBridge: zbridge.club): offer to play it there; off again on every new pick.
+  const backed = [...new Set([h, a])].map(n => engines.find(e => e.name === n)).filter(e => e && e.backupUrl);
+  $('useBackupRow').hidden = !backed.length;
+  $('useBackup').checked = false;
+  $('useBackupLabel').textContent = 'Use backup servers'
+    + (backed.length ? ` (${backed.map(e => `${e.name} on ${e.backupUrl}`).join('; ')})` : '');
+  $('ignoreHoursRow').hidden = !timed.length;
+  $('ignoreHours').checked = false;
+  $('ignoreHoursLabel').textContent = 'Play also outside the robots\' opening hours'
+    + (timed.length ? ` (${timed.map(e => `${e.name} ${e.hoursNow ?? e.hours}`).join('; ')})` : '');
+  $('check').textContent = '';
+  $('cardMap').hidden = true;
+  const still = () => $('home').value === h && $('away').value === a && $('homeCard').value === hc && $('awayCard').value === ac;
+  try {
+    // /api/check: the two "how it is told" lines, then the card readings -- those are drawn in the Cards box instead.
+    const lines = await api(`/api/check?home=${encodeURIComponent(h)}&away=${encodeURIComponent(a)}&homeCard=${encodeURIComponent(hc)}&awayCard=${encodeURIComponent(ac)}`);
+    if (still()) $('check').textContent = lines.slice(0, 2).filter(l => !/is not told who it meets$/.test(l)).join('\n');   // what it is told of the system is in the Cards box
+  } catch (e) { $('check').textContent = e.message; }
+  try {
+    const readings = await api(`/api/alignment?home=${encodeURIComponent(h)}&away=${encodeURIComponent(a)}&homeCard=${encodeURIComponent(hc)}&awayCard=${encodeURIComponent(ac)}`);
+    if (still()) showCardMap(readings);
+  } catch (e) { if (still()) { $('cardMap').hidden = false; $('cardMap').innerHTML = `<span class="bad">Cards not checked: ${esc(e.message)}</span>`; } }
+}
+
+// The owners of the two engines who have an address (the page Robots, or ownerEmail in engines.json), e.g. ["DownTwo (an owner)"].
+function mailableOwners(h, a) {
+  return [...new Set([h, a])].map(n => engines.find(e => e.name === n))
+    .filter(e => e && e.ownerMailed).map(e => e.owner ? `${e.name} (${e.owner})` : e.name);
+}
+
+// "Mail the owners the result": names who would get it, and is off (greyed) when nobody has an address.
+function mailOwnersLabel(h, a) {
+  const who = mailableOwners(h, a);
+  $('mailOwners').disabled = !who.length;
+  if (!who.length) $('mailOwners').checked = false;
+  $('mailOwnersLabel').textContent = who.length
+    ? `Mail the owners the result, PBN and logs: ${who.join(', ')}`
+    : 'Mail the owners the result (no robot here has an owner with a mail address)';
+}
+
+function onSource() {
+  const pbn = $('srcPbn').checked;
+  $('pbnBox').hidden = !pbn; $('startBox').hidden = !pbn; $('genBox').hidden = pbn;
+}
+
+// How each side reads the other's card: true when both read it exactly (or by their own table),
+// or the operator confirms the weaker reading.
+// With `out`, the readings (both directions) are left in out.readings, or the error in out.error, for a dialog to show.
+async function cardsAligned(home, away, homeCard, awayCard, out = {}) {
+  let readings;
+  try {
+    readings = await api(`/api/alignment?home=${encodeURIComponent(home)}&away=${encodeURIComponent(away)}&homeCard=${encodeURIComponent(homeCard || '')}&awayCard=${encodeURIComponent(awayCard || '')}`);
+  } catch (e) { out.error = e.message; return confirm(`The card alignment could not be checked (${e.message}).\n\nQueue the match anyway?`); }
+  out.readings = readings;
+  const weak = readings.filter(r => ['nearest', 'generic', 'none'].includes(r.quality));
+  if (!weak.length) return true;
+  return confirm(`Not every side reads the other's card exactly:\n\n${weak.map(readingLine).join('\n\n')}\n\nQueue the match anyway?`);
+}
+// The Cards box of the One match form: one line per direction, its quality as a coloured tag.
+const QUALITY_CLASS = { exact: 'ok', table: 'ok', nearest: 'warn', generic: 'warn', none: 'bad', unchecked: 'note' };
+function showCardMap(readings, box = $('cardMap')) {
+  box.hidden = !readings.length;
+  box.innerHTML ='<div class="rh">Cards: how each side reads the other</div>' + readings.map(r =>
+    `<div><span class="q ${QUALITY_CLASS[r.quality] || 'note'}">${esc(r.quality)}</span><b>${esc(r.reader)}</b> reads ${esc(r.opponent)}'s ${esc(r.card)} <span class="how">-- ${esc(r.how)}</span></div>`).join('');
+}
+function readingLine(r) { return `${r.reader} reads ${r.opponent}'s ${r.card}: ${r.quality.toUpperCase()} -- ${r.how}`; }
+
+// The next match is often in the same tournament and round: those fields are kept, and shown open so that nothing is sent
+// anywhere unseen. The teams, the carry-over and "last match" are this match's own.
+const TOUR_KEPT = ['tournament', 'round', 'stage', 'bridgerezEvent'], TOUR_OWN = ['homeTeam', 'awayTeam', 'homeCarry', 'awayCarry'];
+function rememberTour() {
+  for (const id of TOUR_OWN) $(id).value = '';
+  $('lastMatch').checked = false;
+  try { localStorage.setItem('mc.tour', JSON.stringify(Object.fromEntries(TOUR_KEPT.map(id => [id, $(id).value])))); } catch { }
+}
+function recallTour() {
+  try {
+    const kept = JSON.parse(localStorage.getItem('mc.tour') || '{}');
+    for (const id of TOUR_KEPT) if (kept[id]) { $(id).value = kept[id]; $('tour').open = true; }
+  } catch { }
+}
+// The score as the pages show it: the carry-over counted in.
+function score(j) {
+  const n = x => String(Math.round(x * 100) / 100);
+  return `${n(j.homeImps + (j.carryHome || 0))} - ${n(j.awayImps + (j.carryAway || 0))}`
+    + (j.carryHome || j.carryAway ? `<div class="note">carry-over ${n(j.carryHome)} - ${n(j.carryAway)}</div>` : '');
+}
+
+async function submit(ev) {
+  ev.preventDefault();
+  if (!await cardsAligned($('home').value, $('away').value, $('homeCard').value, $('awayCard').value)) return;
+  const fd = new FormData($('form'));
+  if ($('srcGen').checked) { fd.delete('pbn'); fd.delete('start'); }
+  else { fd.delete('seed'); if (!$('pbn').files.length) { $('formMsg').innerHTML = '<span class="bad">Choose a PBN file.</span>'; return; } }
+  fd.delete('source');
+  // Always said explicitly: an unticked box is absent from FormData, and absent means "follow the pace".
+  fd.set('independentRooms', $('parallelRooms').checked && $('independentRooms').checked ? 'true' : 'false');
+  // Likewise: absent means both rooms at once (the API's default), so an unticked box must say false.
+  fd.set('parallelRooms', $('parallelRooms').checked ? 'true' : 'false');
+  const sentTo = fd.get('bridgerezEvent');
+  if (sentTo && !confirm(`The match is sent to the BridgeRez event "${sentTo}", where everyone can see it.${fd.get('lastMatch') ? '\n\nWhen it ends, BridgeRez is told that the tournament is over.' : ''}\n\nQueue it?`)) return;
+  $('submit').disabled = true; $('formMsg').textContent = '';
+  try {
+    const job = await api('/api/matches', { method: 'POST', body: fd });
+    $('formMsg').innerHTML = `<span class="ok">Queued: ${esc(job.home)} v ${esc(job.away)}.</span>`;
+    rememberTour();
+    select(job.id);
+    await loadJobs();
+  } catch (e) { $('formMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  finally { $('submit').disabled = false; }
+}
+
+// ---- Round robin ----
+function showTab(rr) {
+  $('rrForm').hidden = !rr; $('form').hidden = rr;
+  $('tabRr').classList.toggle('on', rr); $('tabMatch').classList.toggle('on', !rr);
+  if (rr) rrPlan();
+}
+// The ticked engines as entries: "Engine", or "Engine=Card" when it plays a card other than its default.
+function rrField() {
+  return [...$('rrEngines').querySelectorAll('input:checked')].map(i => {
+    const sel = i.closest('label').querySelector('select.rrCard');   // an extra entry is a label of its own
+    return sel && sel.value !== defaultCardOf(i.value) ? `${i.value}=${sel.value}` : i.value;
+  });
+}
+function rrCardPicker(name, selected, hidden) {
+  const def = defaultCardOf(name);
+  return `<select class="rrCard" data-engine="${esc(name)}"${hidden ? ' hidden' : ''} title="The card it plays in every match of the round robin">${cardsOf(name).map(c => `<option value="${esc(c)}"${c === selected ? ' selected' : ''}>${esc(c)}${c === def ? ' (default)' : ''}</option>`).join('')}</select>`;
+}
+// A card picker and "+ card" show only while their engine is ticked; unticking it drops its extra entries.
+function rrShowCards() {
+  for (const label of $('rrEngines').querySelectorAll('label:not(.rrExtra)')) {
+    const on = label.querySelector('input').checked;
+    for (const el of label.querySelectorAll('select.rrCard, button.rrAdd')) el.hidden = !on;
+    if (!on) for (const x of $('rrEngines').querySelectorAll(`label.rrExtra[data-engine="${CSS.escape(label.querySelector('input').value)}"]`)) x.remove();
+  }
+}
+// One more entry of an engine, on the first of its cards none of its entries plays yet.
+function rrAddCard(label) {
+  const name = label.querySelector('input').value;
+  const taken = [...$('rrEngines').querySelectorAll(`select.rrCard[data-engine="${CSS.escape(name)}"]`)].map(s => s.value);
+  const card = cardsOf(name).find(c => !taken.includes(c));
+  if (!card) { alert(`${name} is already entered on every card it has.`); return; }
+  const extras = $('rrEngines').querySelectorAll(`label.rrExtra[data-engine="${CSS.escape(name)}"]`);
+  const after = extras.length ? extras[extras.length - 1] : label;
+  after.insertAdjacentHTML('afterend', `<label class="rrExtra" data-engine="${esc(name)}"><input type="checkbox" value="${esc(name)}" checked hidden>${esc(name)} ${rrCardPicker(name, card, false)} <button type="button" class="rrDel" title="Take this entry out">&times;</button></label>`);
+}
+function rrSource() {
+  const pbn = $('rrSrcPbn').checked;
+  $('rrPbnBox').hidden = !pbn; $('rrStartBox').hidden = !pbn; $('rrGenBox').hidden = pbn;
+  rrPlan();
+}
+let rrPlanSeq = 0;
+async function rrPlan() {
+  const field = rrField(), seq = ++rrPlanSeq;
+  if (field.length < 2) { $('rrPlan').textContent = 'Tick at least two robots.'; return; }
+  const fromFile = $('rrSrcPbn').checked;
+  const q = new URLSearchParams({ engines: field.join(','), boards: $('rrBoards').value, start: $('rrStart').value,
+                                  newBoards: $('rrNewBoards').checked, fromFile });
+  try {
+    const p = await api('/api/events/plan?' + q);
+    if (seq !== rrPlanSeq) return;
+    const lines = [`${p.matches} matches in ${p.rounds} rounds, ${p.boardsInAll} boards in all; ${p.distinctBoards} different boards${fromFile ? ' of the file' : ''}.`];
+    let round = 0;
+    for (const m of p.plan) {
+      if (m.round !== round) { round = m.round; lines.push(`Round ${round}:`); }
+      lines.push(`   ${m.home} v ${m.away}   (boards ${m.boards})`);
+    }
+    $('rrPlan').textContent = lines.join('\n');
+  } catch (e) { if (seq === rrPlanSeq) $('rrPlan').textContent = e.message; }
+}
+async function rrSubmit(ev) {
+  ev.preventDefault();
+  const field = rrField();
+  if (field.length < 2) { $('rrMsg').innerHTML = '<span class="bad">Tick at least two robots.</span>'; return; }
+  const fd = new FormData($('rrForm'));
+  fd.set('engines', field.join(','));
+  fd.set('newBoards', $('rrNewBoards').checked); fd.set('stream', $('rrStream').checked); fd.set('parallel', $('rrPool').checked); fd.set('parallelRooms', $('rrParallel').checked);
+  fd.set('independentRooms', $('rrParallel').checked && $('rrIndependent').checked);
+  if ($('rrSrcGen').checked) { fd.delete('pbn'); fd.delete('start'); }
+  else { fd.delete('seed'); if (!$('rrPbn').files.length) { $('rrMsg').innerHTML = '<span class="bad">Choose a PBN file.</span>'; return; } }
+  fd.delete('rrSource');
+  const n = field.length * (field.length - 1) / 2;
+  // How each pairing reads the other's card: the weaker readings are listed before it is queued.
+  let weak = [];
+  try { weak = await api(`/api/alignment/field?engines=${encodeURIComponent(field.join(','))}`); } catch (e) { weak = [{ reader: '', opponent: '', card: '', quality: 'unchecked', how: e.message }]; }
+  if (weak.length && !confirm(`Not every pairing reads the other's card exactly:\n\n${weak.slice(0, 15).map(readingLine).join('\n')}${weak.length > 15 ? `\n... and ${weak.length - 15} more` : ''}\n\nGo on to queue the round robin?`)) return;
+  const sentTo = fd.get('bridgerezEvent');
+  if (!confirm(`Queue ${n} matches of ${$('rrBoards').value} boards (${field.map(f => f.replace(/=(.*)$/, ' ($1)')).join(', ')})?\n\n${$('rrPool').checked ? `They play at once, as far as the robots and this computer allow${$('rrStream').checked ? '; one at a time is on the live page' : ''}.` : 'They play one after another; a single match added later waits behind them.'}${sentTo ? `\n\nThey are sent to the BridgeRez event "${sentTo}", where everyone can see them.` : ''}`)) return;
+  $('rrSubmit').disabled = true; $('rrMsg').textContent = '';
+  try {
+    const evt = await api('/api/events', { method: 'POST', body: fd });
+    location.href = `roundrobin.html?id=${encodeURIComponent(evt.id)}`;
+  } catch (e) { $('rrMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  finally { $('rrSubmit').disabled = false; }
+}
+
+let events = [];
+async function loadEvents() {
+  events = await api('/api/events');
+  $('eventsBox').hidden = !events.length;
+  $('events').innerHTML = events.map(e => {
+    const live = e.state === 'Running' || e.state === 'Waiting';
+    const stop = live ? `<button class="act stop" data-ev="${e.id}" title="Takes the queued matches off the queue and stops the one playing">■ Stop round robin</button>` : '';
+    const pool = live && !e.parallel ? ` <button class="act" data-ev-parallel="${e.id}" title="Its queued matches play at once in the parallel pool; the one playing carries on${e.stream ? '. One at a time is on the live page' : ''}">⇉ Play the rest in parallel</button>` : '';
+    const boards = `${e.boards} boards a match ${dealsOf(e)}`;
+    // Entrants come labelled: "BBA (BBA-Sayc)" on a card other than its default, so one robot may be there twice.
+    const label = n => n;
+    const rows = e.standings.map((s, i) => `<tr><td>${s.matches ? i + 1 : ''}</td><td>${esc(label(s.engine))}</td><td class="num">${s.vp.toFixed(2)}</td><td class="num">${s.net > 0 ? '+' : ''}${s.net}</td><td class="num">${s.matches}</td></tr>`).join('');
+    const ms = e.matches.map(m => {
+      const res = m.homeImps != null && m.state === 'Finished' ? `${m.homeImps} - ${m.awayImps}${m.void ? ` (${m.void} void)` : ''}` : '';
+      return `<tr data-id="${m.id}"><td>R${m.round}</td><td>${esc(m.home)} v ${esc(m.away)}</td><td class="note">${e.pbnName ? 'boards ' + m.start + '+' : m.seed ? (m.session ? 'set ' + m.session : '') : '#' + m.first + '+'}</td><td class="state ${stateClass(m.state)}">${m.state}${m.paused ? ' (paused)' : ''}</td><td>${res}</td></tr>`;
+    }).join('');
+    return `<div class="event"><h3><a href="roundrobin.html?id=${encodeURIComponent(e.id)}" title="Every result, and what is playing now">${esc(e.title)}</a> <span class="state ${e.state === 'Finished' ? 'ok' : e.state === 'Stopped' || e.state === 'Incomplete' ? 'bad' : 'note'}">${e.state}, ${e.done} of ${e.total}</span> ${stop}${pool}</h3>`
+      + `<div class="note">${esc(e.engines.map(n => label(n)).join(', '))} · ${boards}${e.newBoardsEachRound ? ', new boards each round' : ', the same boards in every match'}${e.parallel ? ' · in parallel' : ''} ·<a href="/api/events/${e.id}/files/standings.txt" target="_blank">standings.txt</a></div>`
+      + `<div class="scroll"><table><thead><tr><th>#</th><th>Robot</th><th class="num">VP</th><th class="num">Net IMPs</th><th class="num">Matches</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      + `<details${live ? ' open' : ''}><summary>Matches</summary><div class="scroll"><table><tbody class="evmatches">${ms}</tbody></table></div></details></div>`;
+  }).join('');
+}
+async function stopEvent(id) {
+  const e = events.find(x => x.id === id);
+  if (!confirm(`Stop ${e ? e.title : 'this round robin'}?\n\nIts queued matches come off the queue and the match playing stops (its finished boards are kept; Continue carries a match on). The results so far stay.`)) return;
+  try { await api(`/api/events/${id}/cancel`, { method: 'POST' }); } catch (err) { alert(err.message); }
+  await loadJobs();
+}
+async function parallelEvent(id) {
+  const e = events.find(x => x.id === id);
+  if (!confirm(`Play the rest of ${e ? e.title : 'this round robin'} in parallel?\n\nIts queued matches join the parallel pool and play at once, as far as the robots and this computer allow. The match playing now carries on.${e && e.stream ? ' The live page shows one match at a time.' : ''}`)) return;
+  try { await api(`/api/events/${id}/parallel`, { method: 'POST' }); } catch (err) { alert(err.message); }
+  await loadJobs();
+}
+
+// Pause / Resume / Stop for a running match, Remove for a queued one -- in its row and over its console.
+// The pace of a streamed match (ms between decisions on the live page), changed while it plays or waits:
+// SeatMatch re-reads it, so the next decision already plays at the new pace.
+function paceButton(j) {
+  return j.stream && !j.parallel
+    ? ` <button class="act" data-act="pace" data-id="${j.id}" title="Change the pace on the live page while it plays (ms between decisions)">Pace ${j.pace} ms</button>` : '';
+}
+// Start now: a match held by engine hours (queued, or paused by them) ignores them from now on.
+function heldByHours(j) { return !j.ignoreHours && /closed|opening hours/.test(j.waiting || ''); }
+function startNowButton(j) {
+  return heldByHours(j)
+    ? `<button class="act resume" data-act="start-now" data-id="${j.id}" title="Play this match outside opening hours too: it starts (or resumes) as soon as its lane is free">▶ Start now</button> ` : '';
+}
+function controls(j) {
+  if (j.state === 'Running' && heldByHours(j))
+    return startNowButton(j) + `<button class="act stop" data-act="cancel" data-id="${j.id}" title="Stops the match now">■ Stop</button>` + paceButton(j);
+  if (j.state === 'Running')
+    // Only the streamed match is on the live page; one off the stream (or parallel beside it) is not.
+    return (liveUrl && j.stream && !j.parallel
+        ? `<a class="live" href="${esc(liveUrl)}" target="_blank" rel="noopener" title="Watch it on the live page">● Live</a>` : '')
+      + (j.paused
+        ? `<button class="act resume" data-act="resume" data-id="${j.id}" title="${j.technical ? `Carry on now: board ${esc(j.technical.board)} is played again` : 'Carry on with the next board'}">▶ Resume</button>`
+        : `<button class="act pause" data-act="pause" data-id="${j.id}" title="Finishes the board being played, then waits">⏸ Pause</button>`)
+      + ` <button class="act stop" data-act="cancel" data-id="${j.id}" title="Stops the match now">■ Stop</button>`
+      // The live tables' double dummy, switched while it plays (a streamed match only).
+      + (j.stream && !j.parallel
+        ? ` <button class="act" data-act="${j.liveDd ? 'dd-off' : 'dd-on'}" data-id="${j.id}" title="Double dummy after each card of the hand to play, on the live page's tables (viewers can hide it)">${j.liveDd ? 'DD on' : 'DD off'}</button>` : '')
+      + paceButton(j);
+  // Play next: to the front of its lane, ahead of the matches queued before it (shown only when one is).
+  if (j.state === 'Queued')
+    return startNowButton(j) + (j.ahead > 0
+        ? `<button class="act" data-act="play-next" data-id="${j.id}" title="Move it to the front of the queue: it starts before the ${j.ahead} match${j.ahead === 1 ? '' : 'es'} queued ahead of it (still waiting for busy robots)">▲ Play next</button> `
+        : '')
+      + `<button class="act stop" data-act="cancel" data-id="${j.id}">Remove</button>` + paceButton(j);
+  // A match that stopped before its end carries on from its PBN: finished boards are kept, the rest played.
+  // Close retires it for good, so a match that should not be carried on cannot be restarted by a stray click.
+  if ((j.state === 'Cancelled' || j.state === 'Interrupted' || j.state === 'Failed') && j.startedUtc && !j.closed)
+    return `<button class="act resume" data-act="continue" data-id="${j.id}" title="Carry on from the last finished board (the finished boards are kept)">▶ Continue</button>`
+      // Off the stream it plays beside the streamed match instead of queueing behind it.
+      + (j.stream ? ` <button class="act" data-act="continue-quiet" data-id="${j.id}" title="Carry on without streaming it: it plays beside the match on the live page instead of waiting for it">▶ Continue off stream</button>` : '')
+      + ` <button class="act stop" data-act="close" data-id="${j.id}" title="Retire this match: it can no longer be continued (its files are kept)">✕ Close</button>`;
+  // A finished match with void boards replays just those (a knockout match gets no result until it has).
+  // A completed match is filed in the live host's past matches under its job id (MatchRunner.FilePastAsync,
+  // or the host itself for a streamed one): /past/<id>/ is its page there.
+  const past = liveUrl && !j.pastDeleted && j.state === 'Finished' && j.played > 0 && j.played === j.total
+    ? `<a class="live" href="${esc(liveUrl.replace(/\/?$/, '/') + 'past/' + encodeURIComponent(j.id) + '/')}" target="_blank" rel="noopener" title="This match in the live page's past matches">Past match</a> ` : '';
+  const replay = past + (j.state === 'Finished' && j.void > 0
+    ? `<button class="act resume" data-act="continue" data-id="${j.id}" title="Replay the void boards (every played board is kept)">▶ Continue (replay ${j.void} void)</button> ` : '')
+    // The whole match again, as a new match (MatchRunner.ReplayAsync): finished or closed matches only --
+    // a stopped one that is not closed is carried on with Continue instead.
+    + (j.state === 'Finished' || j.closed
+      ? `<button class="act" data-act="replay" data-id="${j.id}" title="Play this match again as a new match: the same robots, boards and settings (this one is kept)">↻ Replay</button> ` : '');
+  if (j.archived)
+    return replay + `<button class="act" data-act="unarchive" data-id="${j.id}" title="Back on the main list">Unarchive</button>`;
+  if (canArchive(j))
+    return replay + `<button class="act" data-act="archive" data-id="${j.id}" title="Off the main list (Show archived brings it back); its files and result are kept">Archive</button>`;
+  return replay;
+}
+
+// Mirrors MatchRunner.CanArchive: only a match nothing more is to happen to.
+function canArchive(j) {
+  return j.state !== 'Running' && j.state !== 'Queued' && (j.state === 'Finished' || j.closed || !j.startedUtc);
+}
+
+// ---- The list's filter: text, a state tab, archived shown or not. Remembered per browser. ----
+const jobView = { text: '', tab: 'all', archived: false };
+try { Object.assign(jobView, JSON.parse(localStorage.getItem('mc.jobView') || '{}')); } catch { }
+function saveJobView() { try { localStorage.setItem('mc.jobView', JSON.stringify(jobView)); } catch { } }
+
+const jobTabs = {
+  all: () => true,
+  active: j => j.state === 'Queued' || j.state === 'Running',
+  // Something can still be done: Continue / Close, or a void-board replay.
+  attention: j => ((j.state === 'Cancelled' || j.state === 'Interrupted' || j.state === 'Failed') && j.startedUtc && !j.closed)
+                  || (j.state === 'Finished' && j.void > 0),
+  finished: j => j.state === 'Finished',
+};
+function matchesText(j, text) {
+  if (!text) return true;
+  const hay = [j.home, j.away, j.title, j.pbnName, j.state, j.id].join(' ').toLowerCase();
+  return text.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+
+function stateClass(s) { return { Finished: 'ok', Running: 'ok', Failed: 'bad', Interrupted: 'bad', Cancelled: 'note', Queued: 'note' }[s] || ''; }
+
+let jobs = [];
+async function loadJobs() {
+  jobs = await api('/api/matches');
+  const pool = jobs.filter(j => jobView.archived || !j.archived);
+  for (const b of $('jobTabs').querySelectorAll('button')) {
+    const n = pool.filter(jobTabs[b.dataset.tab]).length;
+    b.classList.toggle('on', b.dataset.tab === jobView.tab);
+    b.textContent = `${b.textContent.replace(/ \(\d+\)$/, '')}${b.dataset.tab === 'all' ? '' : ` (${n})`}`;
+  }
+  const shown = pool.filter(jobTabs[jobView.tab] || jobTabs.all).filter(j => matchesText(j, jobView.text));
+  const archivedCount = jobs.filter(j => j.archived).length;
+  $('jobCount').textContent = `${shown.length} of ${jobs.length}` + (archivedCount && !jobView.archived ? ` · ${archivedCount} archived` : '');
+  $('jobs').innerHTML = shown.map(j => {
+    const result = j.homeImps != null ? `${score(j)}${j.void ? ` (${j.void} void)` : ''}` : '';
+    // A seed ABRA made up (60 characters) is only for who wants it: under the mouse.
+    const boards = j.seed && j.seed.length > 40 && !j.pbnName ? `<span title="Seed ${esc(j.seed)}">${j.boards}</span>` : `${j.boards} ${dealsOf(j)}`;
+    const actions = controls(j);
+    const state = j.state + (j.technical ? ' (paused: technical problem)' : j.paused ? ' (paused)' : '') + (j.closed ? ' · closed' : '') + (j.archived ? ' · archived' : '')
+      + (j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · parallel'
+         : !j.stream && (j.state === 'Running' || j.state === 'Queued') ? ' · off stream' : '')
+      + (j.onAir ? ' · on the live page' : j.streamFallback && !j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · on air when idle' : '');
+    const label = j.eventId ? `${j.title} · round ${j.round}, match ${j.matchNo}` : j.title;
+    // Why it failed, under the state -- a refused Continue otherwise looks like a run that just stopped.
+    const error = ((j.state === 'Failed' || j.void) && j.error ?`<div class="err" title="${esc(j.error)}">${esc(j.error)}</div>` : '')
+      // Engine hours (engines.json "hours"): why a queued match is passed over, or a running one paused.
+      + (j.waiting ? `<div class="note" title="${esc(j.waiting)}">${esc(j.waiting)}</div>` : '')
+      + (j.ignoreHours ? `<div class="note">Plays outside opening hours too</div>` : '')
+      + (j.useBackup ? `<div class="note">Backup servers</div>` : '')
+      + (j.bridgerezEvent ? `<div class="note"><a href="https://bridgerez.com/robots/#/e/${encodeURIComponent(j.bridgerezEvent)}" target="_blank" rel="noopener">BridgeRez: ${esc(j.bridgerezEvent)}</a>${j.bridgerezResult ? `<br>${esc(j.bridgerezResult)}` : ''}</div>` : '');
+    return `<tr data-id="${j.id}" class="${j.id === selected ? 'sel' : ''}${j.archived ? ' archived' : ''}"><td title="${esc(versionsText(j))}">${esc(j.home)}${j.homeCard ? ` <span class="note">(${esc(j.homeCard)})</span>` : ''} v ${esc(j.away)}${j.awayCard ? ` <span class="note">(${esc(j.awayCard)})</span>` : ''}${label === `${j.home} v ${j.away}` ? '' : `<div class="note">${esc(label)}</div>`}</td><td>${boards}</td>`
+      + `<td class="state ${stateClass(j.state)}">${state}${j.warnings.length ? ' <span class="warn" title="see the details">⚠</span>' : ''}${error}</td><td>${result}</td><td>${when(j.startedUtc || j.createdUtc)}</td><td><div class="actions">${actions}</div></td></tr>`;
+  }).join('') || `<tr><td colspan="6" class="note">${jobs.length ? 'No match fits the filter.' : 'No matches yet.'}</td></tr>`;
+  await loadEvents();
+  if (selected) await showDetail();
+}
+
+async function act(id, what) {
+  if (what === 'pace') {
+    const j = jobs.find(x => x.id === id);
+    if (!j) return;
+    const asked = prompt(`Pace of ${j.home} v ${j.away}, in ms between decisions (0-10000; 200 is the usual streaming pace, 0 = as fast as the robots go).
+
+It takes effect at the next decision.`, String(j.pace));
+    if (asked === null) return;
+    const ms = Math.floor(+asked);
+    if (!(asked.trim() !== '' && ms >= 0 && ms <= 10000)) { alert('Pace: 0-10000 ms.'); return; }
+    try { await api(`/api/matches/${id}/pace?ms=${ms}`, { method: 'POST' }); } catch (e) { alert(e.message); }
+    await loadJobs();
+    return;
+  }
+  if (what === 'cancel') {
+    const j = jobs.find(x => x.id === id);
+    // A paused match has halted (or will halt) between boards, so stopping it loses nothing -- say so, or the
+    // usual warning reads as though the pause had been for nothing.
+    const msg = j && j.paused
+      ? 'Stop this paused match?\n\nIt is halted between boards, so no board is lost: every finished board is in the PBN, and Continue carries on from there.\n\n(If it has not reached the end of its current board yet, that board is lost -- wait for the log to say PAUSED.)'
+      : 'Stop this match now?\n\nThe board in play is lost; every finished board is already in the PBN, and Continue carries on from there. To halt it between boards instead, use Pause.';
+    if (j && j.state === 'Running' && !confirm(msg)) return;
+  }
+  if (what === 'start-now') {
+    const j = jobs.find(x => x.id === id);
+    if (j && !confirm(`Start ${j.home} v ${j.away} now?\n\n${j.waiting}\n\nThis match plays outside opening hours too from now on: it ${j.state === 'Running' ? 'resumes' : 'starts as soon as its lane is free'} and is not paused when a robot closes.`)) return;
+  }
+  if (what === 'close') {
+    const j = jobs.find(x => x.id === id);
+    if (j && !confirm(`Close ${j.home} v ${j.away} for good?
+
+It can no longer be continued. Its files stay downloadable. There is no undo -- to play it again, start a new match.`)) return;
+  }
+  if (what === 'continue') {
+    const j = jobs.find(x => x.id === id);
+    if (j && !confirm(`Continue ${j.home} v ${j.away}?\n\nEvery board played to the end is kept; the rest (and any void board) is played. It waits behind a match already running in its lane (${j.stream ? 'streamed' : 'off stream'}).`)) return;
+  }
+  if (what === 'continue-quiet') {
+    const j = jobs.find(x => x.id === id);
+    if (j && !confirm(`Continue ${j.home} v ${j.away} off the stream?\n\nEvery board played to the end is kept; the rest is played beside the match on the live page, without being shown there. Both matches share the robots, so each plays a little slower.`)) return;
+  }
+  if (what === 'replay') {
+    const j = jobs.find(x => x.id === id);
+    if (!j) return;
+    const boards = j.pbnName ? `${j.boards} boards of ${j.pbnName}${j.start > 1 ? ` from board ${j.start}` : ''}` : j.seed ? `${j.boards} boards of seed ${j.seed}${j.session ? `, set ${j.session}` : ''} (dealt again)` : `deals #${j.first}-${j.first + j.boards - 1}`;
+    if (!confirm(`Replay ${j.home} v ${j.away}?\n\nA new match plays the same ${boards} with the same settings, titled "${j.home} v ${j.away} (rerun)". This match and its result are kept.`)) return;
+    // On air when idle (MatchJob.StreamFallback): it starts now off the stream and takes the live page whenever no
+    // streamed match is playing -- instead of waiting for the streamed lane, or never being shown.
+    const onAir = confirm(`Show the rerun on the live page?\n\nOK: it starts now, off the stream, and is put on the live page whenever no streamed match is playing (and taken off when one starts).\n\nCancel: like the original, it ${j.stream && !j.parallel ? 'is streamed: it waits for the match on the live page to end' : 'plays off the stream and is never shown'}.`);
+    try { const n = await api(`/api/matches/${id}/replay${onAir ? '?onAir=1' : ''}`, { method: 'POST' }); if (n && n.id) select(n.id); } catch (e) { alert(e.message); }
+    await loadJobs();
+    return;
+  }
+  const path = what === 'continue-quiet' ? 'continue?stream=0' : what === 'dd-on' ? 'dd?on=1' : what === 'dd-off' ? 'dd?on=0' : what;
+  try { await api(`/api/matches/${id}/${path}`, { method: 'POST' }); } catch (e) { alert(e.message); }
+  await loadJobs();
+}
+
+// ---- Requests from the live page ----
+let requests = [];
+async function loadRequests() {
+  let r;
+  try { r = await api('/api/requests'); }
+  catch (e) {
+    // One failed poll keeps the list it had: the next poll (15 s) nearly always gets through. Only an
+    // empty box shows the error in its place; otherwise it is a quiet line under the count.
+    $('requestsBox').hidden = false;
+    let msg = e.message;
+    try { msg = JSON.parse(msg).detail || msg; } catch {}
+    if (!requests.length) $('requests').innerHTML = `<tr><td colspan="6" class="bad">${esc(msg)}</td></tr>`;
+    else {
+      const pending = requests.filter(x => x.status === 'pending').length;
+      $('requestCount').textContent = `${pending ? pending + ' waiting · ' : ''}live host did not answer at ${new Date().toLocaleTimeString()}, retrying`;
+    }
+    return;
+  }
+  $('requestsBox').hidden = !r.enabled;
+  if (!r.enabled) return;
+  requests = r.requests;
+  const pending = requests.filter(x => x.status === 'pending').length;
+  $('requestCount').textContent = pending ? `${pending} waiting` : '';
+  const shown = requests.filter(x => x.status === 'pending').concat(requests.filter(x => x.status !== 'pending').slice(0, 8));
+  $('requests').innerHTML = shown.map(x => {
+    const status = x.status === 'accepted' ? `accepted${x.matchState ? ' · ' + x.matchState : ''}` : x.status;
+    const actions = x.status === 'pending'
+      ? `<button class="small resume" data-req="accept" data-id="${x.id}">Accept</button> <button class="small" data-req="reject" data-id="${x.id}">Decline</button>`
+      : (x.jobId ? `<button class="small" data-req="show" data-id="${x.jobId}">Match</button>` : '');
+    const who = [x.user ? `user ${esc(x.user)}` : '', x.clientAddress ? `IP ${esc(x.clientAddress)}` : ''].filter(Boolean).join(' · ');
+    const extra = [x.contact ? `<a href="mailto:${esc(x.contact)}">${esc(x.contact)}</a>` : '', who, x.comment ? esc(x.comment) : '', x.note ? `<i>${esc(x.note)}</i>` : '']
+      .filter(Boolean).map(t => `<div class="note">${t}</div>`).join('');
+    // A replay request names the match it plays again: Match on the original, when it is still on the list.
+    const replayOf = x.replayOf ? ` <span class="note">replay of ${jobs.some(j => j.id === x.replayOf)
+      ? `<a href="#" data-req="show" data-id="${esc(x.replayOf)}">${esc(x.replayOf)}</a>` : esc(x.replayOf)}</span>` : '';
+    const card = c => c ? ` <span class="note">(${esc(c)})</span>` : '';
+    return `<tr><td>${esc(x.home)}${card(x.homeCard)} v ${esc(x.away)}${card(x.awayCard)}</td><td>${x.boards}${replayOf || (x.pbnName ? ` <span class="note">from ${esc(x.pbnName)}</span>` : x.seed ? ` <span class="note">seed ${esc(x.seed)}</span>` : '')}</td>`
+      + `<td>${esc(x.name)}${extra}</td><td>${when(x.createdUtc)}</td><td class="state ${x.status === 'pending' ? 'warn' : x.status === 'accepted' ? 'ok' : 'note'}">${esc(status)}</td>`
+      + `<td style="white-space:nowrap">${actions}</td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="note">No requests yet.</td></tr>';
+}
+
+// Where a match's boards come from: an uploaded file, a BigDeal seed, or -- a match
+// from before the seeds -- Brill deal numbers. A long seed is shortened; hover shows it whole.
+function dealsOf(x) {
+  if (x.pbnName) return `from ${esc(x.pbnName)}`;
+  if (x.seed) {
+    const s = x.seed.length > 16 ? x.seed.slice(0, 12) + '…' : x.seed;
+    return `from seed <span title="${esc(x.seed)}">${esc(s)}</span>${x.session ? `, set ${x.session}` : ''}`;
+  }
+  return `from #${x.first}`;
+}
+
+async function requestAction(id, what) {
+  const x = requests.find(r => r.id === id);
+  if (what === 'show') { select(id); await loadJobs(); return; }
+  if (!x) return;
+  if (what === 'accept') { openAccept(x); return; }
+  const note = prompt(`Decline ${x.home} v ${x.away} from ${x.name}?\n\nReason (optional, shown on the public list):`, '');
+  if (note === null) return;
+  const fd = new FormData();
+  fd.set('note', note);
+  await postRequest(id, 'reject', fd);
+}
+
+// Posts an accept or decline; true when the live host and Match Control took it.
+async function postRequest(id, what, fd) {
+  $('requestMsg').textContent = '';
+  let ok = true;
+  try {
+    const job = await api(`/api/requests/${id}/${what}`, { method: 'POST', body: fd });
+    if (job && job.id) { select(job.id); $('requestMsg').innerHTML = `<span class="ok">Queued: ${esc(job.title)}.</span>`; }
+  } catch (e) { $('requestMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; ok = false; }
+  await loadRequests();
+  await loadJobs();
+  return ok;
+}
+
+// Edit and accept: one dialog with every setting of the requested match, prefilled with what the requester asked
+// for (cards, boards, seed, pace) and, for the rest, the One match form's settings. The robots are the request's.
+// The count can be raised past the public form's 64 (a requester who wants more says so in the comment); a
+// changed count is shown on the public list with what was asked for.
+let accepting = null, accReadings = null;
+function openAccept(x) {
+  accepting = x;
+  $('accTitle').textContent = `Accept ${x.home} v ${x.away}`;
+  const contact = (x.contact || '').trim();
+  $('accAsked').innerHTML = [
+    `Requested by <b>${esc(x.name)}</b>${x.user && x.user !== x.name ? ` (user ${esc(x.user)})` : ''}, ${when(x.createdUtc)}: ${x.boards} boards,`
+      + ` home ${esc(x.homeCard || 'its own system')}, away ${esc(x.awayCard || 'its own system')}`
+      + (x.pace != null ? `, pace ${x.pace} ms` : '') + (x.stream === false ? ', <b>off the live page</b>' : '') + '.',
+    x.comment ? `Comment: ${esc(x.comment)}` : '<span class="note">No comment.</span>',
+    /^[^@\s<>,;]+@[^@\s<>,;]+\.[A-Za-z]{2,}$/.test(contact)
+      ? `<span class="note">${esc(contact)}: mailed only if the match is stopped.${onDiscord}</span>`
+      : `<span class="note">No e-mail address.${onDiscord}</span>`,
+  ].map(t => `<div>${t}</div>`).join('');
+  // A dropdown of each robot's cards, the requester's choice (else its default) selected.
+  for (const [sel, name, wanted] of [['accHomeCard', x.home, x.homeCard], ['accAwayCard', x.away, x.awayCard]]) {
+    const list = cardsOf(name), def = defaultCardOf(name);
+    const pick = (wanted || def || '').toLowerCase();
+    const opts = list.length ? list : [wanted || def || ''];
+    $(sel).innerHTML = opts.map(c => `<option value="${esc(c)}"${c.toLowerCase() === pick ? ' selected' : ''}>`
+      + `${esc(c || 'its own system')}${c && c === def ? ' (default)' : ''}${wanted && c.toLowerCase() === wanted.toLowerCase() ? ' (asked)' : ''}</option>`).join('');
+    $(sel).disabled = opts.length <= 1;
+  }
+  $('accBoards').value = x.boards;
+  $('accSeedBox').hidden = !!x.pbnName;
+  $('accSeed').value = x.seed || '';
+  $('accSource').textContent = x.replayOf ? `A replay of match ${x.replayOf}: its own PBN, the first N boards are played.`
+    : x.pbnName ? `Boards of ${x.pbnName}: the first N are played.`
+    : x.seed ? 'Dealt by BigDeal from the requester\'s seed (the same boards as every match with it).' : 'Dealt by BigDeal.';
+  $('accPace').value = x.pace != null ? x.pace : $('pace').value;
+  $('accTime').value = $('timePerBoard').value;
+  $('accParallel').checked = $('parallelRooms').checked;
+  $('accIndependent').checked = $('independentRooms').checked;
+  const owners = mailableOwners(x.home, x.away);
+  $('accMail').disabled = !owners.length;
+  $('accMail').checked = false;
+  $('accMailLabel').textContent = owners.length ? `Mail the owners the result, PBN and logs: ${owners.join(', ')}` : 'Mail the owners the result (no robot here has an owner with a mail address)';
+  $('accStream').checked = x.stream !== false;
+  $('accMsg').textContent = '';
+  onAccParallel();
+  accCheckCards();
+  $('acceptDlg').showModal();
+}
+
+function onAccParallel() { $('accIndependent').disabled = !$('accParallel').checked; }
+
+// How each side reads the other's chosen card, redrawn on every card change.
+async function accCheckCards() {
+  const x = accepting, hc = $('accHomeCard').value, ac = $('accAwayCard').value;
+  const still = () => accepting === x && $('accHomeCard').value === hc && $('accAwayCard').value === ac;
+  accReadings = null;
+  $('accCardMap').hidden = false;
+  $('accCardMap').innerHTML = '<span class="note">Checking the cards...</span>';
+  try {
+    const readings = await api(`/api/alignment?home=${encodeURIComponent(x.home)}&away=${encodeURIComponent(x.away)}&homeCard=${encodeURIComponent(hc)}&awayCard=${encodeURIComponent(ac)}`);
+    if (!still()) return;
+    accReadings = readings;
+    showCardMap(readings, $('accCardMap'));
+  } catch (e) { if (still()) $('accCardMap').innerHTML = `<span class="bad">Cards not checked: ${esc(e.message)}</span>`; }
+}
+
+async function submitAccept(ev) {
+  ev.preventDefault();
+  const x = accepting;
+  if (!x) return;
+  const boards = Math.floor(+$('accBoards').value);
+  if (!(boards >= 1 && boards <= 2000)) { $('accMsg').innerHTML = '<span class="bad">Boards must be 1-2000.</span>'; return; }
+  const weak = (accReadings || []).filter(r => ['nearest', 'generic', 'none'].includes(r.quality));
+  if (!accReadings && !confirm('The card alignment was not checked.\n\nQueue the match anyway?')) return;
+  if (weak.length && !confirm(`Not every side reads the other's card exactly:\n\n${weak.map(readingLine).join('\n\n')}\n\nQueue the match anyway?`)) return;
+  const fd = new FormData();
+  fd.set('homeCard', $('accHomeCard').value);
+  fd.set('awayCard', $('accAwayCard').value);
+  fd.set('boards', String(boards));
+  if (!x.pbnName) fd.set('seed', $('accSeed').value.trim());
+  fd.set('pace', $('accPace').value);
+  fd.set('timePerBoard', $('accTime').value);
+  fd.set('parallelRooms', $('accParallel').checked ? 'true' : 'false');
+  fd.set('independentRooms', $('accParallel').checked && $('accIndependent').checked ? 'true' : 'false');
+  fd.set('mailOwners', $('accMail').checked ? 'true' : 'false');
+  fd.set('stream', $('accStream').checked ? 'true' : 'false');
+  $('accGo').disabled = true;
+  try {
+    if (await postRequest(x.id, 'accept', fd)) { $('acceptDlg').close(); accepting = null; }
+    else $('accMsg').innerHTML = $('requestMsg').innerHTML;
+  } finally { $('accGo').disabled = false; }
+}
+
+// ./?match=<id>: one match opened from a round robin's page.
+function openAsked() {
+  const id = new URLSearchParams(location.search).get('match');
+  if (!id || !jobs.some(j => j.id === id)) return;
+  select(id);
+  return showDetail().then(() => $('detail').scrollIntoView());
+}
+function select(id) { selected = id; logNext = 0; logFor = null; $('log').textContent = ''; }
+
+// The review of a finished match: Running while Cadabra works, then its summary
+// (<pbn>_analysis.json in the match folder). Fetched once per job and file; drawn again only when that changes.
+let analysisFor = null;
+async function showAnalysis(j) {
+  const key = `${j.id}|${j.analysis || ''}|${j.analysisFile || ''}`;
+  if (analysisFor === key) return;
+  analysisFor = key;
+  const box = $('analysis');
+  if (!j.analysis) { box.innerHTML = ''; return; }
+  if (j.analysis === 'Running') { box.innerHTML = '<div class="note">Cadabra is analysing the match: bidding against card play, and where the tricks went.</div>'; return; }
+  if (j.analysis === 'Failed') { box.innerHTML = `<div class="msg bad">The analysis failed: ${esc(j.analysisError || '')}</div>`; return; }
+  let a;
+  try { a = await api(`/api/matches/${j.id}/files/${encodeURIComponent(j.analysisFile)}`); }
+  catch (e) { box.innerHTML = `<div class="msg bad">Could not read ${esc(j.analysisFile)}: ${esc(e.message)}</div>`; analysisFor = null; return; }
+  box.innerHTML = analysisHtml(a);
+}
+
+function analysisHtml(a) {
+  const sg = n => n == null ? '' : n > 0 ? `+${n}` : `${n}`;
+  const t = a.teams || [], h = t[0], w = t[1];
+  let html = '<h3>Analysis by Cadabra</h3>';
+  if (a.split) html += `<div class="split">IMPs to ${esc(a.team1)}: as played <b>${sg(a.split.asPlayed)}</b> = bidding <b>${sg(a.split.bidding)}</b> + card play and defence <b>${sg(a.split.cardplay)}</b>`
+    + ` <span class="note">(${a.split.boards} boards${a.split.unsolved ? `, ${a.split.unsolved} not solved` : ''})</span></div>`;
+  if ((a.insights || []).length) html += `<ul>${a.insights.map(i => `<li>${esc(i.headline)} <span class="note">${esc(i.detail)}</span></li>`).join('')}</ul>`;
+  if (h && w) {
+    const row = (label, f) => `<tr><td>${label}</td><td class="n">${f(h)}</td><td class="n">${f(w)}</td></tr>`;
+    html += `<h3>Bidding and play</h3><table><tr><th></th><th class="h">${esc(h.name)}</th><th class="a">${esc(w.name)}</th></tr>`
+      + row('Contracts declared / made', x => `${x.declared} / ${x.made}`)
+      + row('Makeable double dummy', x => x.makeableDd)
+      + row('Partscores', x => x.partscores)
+      + row('Games bid / made', x => `${x.games} / ${x.gamesMade}`)
+      + row('Slams bid / made', x => `${x.slams} / ${x.slamsMade}`)
+      + row('Game held (DD) / bid', x => `${x.gameAvailable} / ${x.gameBid}`)
+      + row('Slam held (DD) / bid', x => `${x.slamAvailable} / ${x.slamBid}`)
+      + row('Doubled / went down', x => `${x.doubled} / ${x.doubledDown}`)
+      + row('Declarer tricks vs DD', x => sg(x.declarerVsDd))
+      + row('Defence tricks vs DD', x => sg(x.defenceVsDd))
+      + '</table>';
+    if (a.contracts) html += `<div class="note">Same contract in both rooms: ${a.contracts.same.boards} boards, ${sg(a.contracts.same.imps)} IMP; different: ${a.contracts.different.boards} boards, ${sg(a.contracts.different.imps)} IMP.</div>`;
+  }
+  if ((a.blunders || []).length) html += '<h3>Tricks lost to double dummy, per contract</h3><table><tr><th>Team</th><th>Role</th><th>Strain</th><th>Tricks</th><th>Contracts</th><th>Per contract</th></tr>'
+    + a.blunders.map(b => `<tr><td>${esc(b.team)}</td><td>${b.role}</td><td>${b.strain}</td><td class="n">${b.tricks}</td><td class="n">${b.contracts}</td><td class="n">${b.contracts ? (b.tricks / b.contracts).toFixed(2) : '-'}</td></tr>`).join('') + '</table>';
+  if ((a.leads || []).length) html += '<h3>Opening leads (double dummy)</h3><table><tr><th>Team</th><th>Strain</th><th>Leads</th><th>DDOLAR</th><th>ADDOLAR</th><th>Bad</th><th>Tricks</th></tr>'
+    + a.leads.map(l => `<tr><td>${esc(l.team)}</td><td>${l.strain}</td><td class="n">${l.leads}</td><td class="n">${l.ddolar.toFixed(1)}%</td><td class="n">${l.addolar == null ? '-' : l.addolar.toFixed(1) + '%'}</td><td class="n">${l.bad}</td><td class="n">${l.tricksLost}</td></tr>`).join('') + '</table>';
+  const room = r => !r ? '' : r.contract === 'Pass' ? 'Passed out' : `${esc(r.contract)} ${esc(r.declarer || '')} ${esc(r.result || '')}`;
+  if ((a.swings || []).length) html += `<h3>Biggest swings (IMPs to ${esc(a.team1)})</h3><table><tr><th>Board</th><th>IMPs</th><th>Open</th><th>Closed</th><th>Findings</th></tr>`
+    + a.swings.map(s => `<tr><td>${esc(s.board)}</td><td class="n">${sg(s.imps)}</td><td>${room(s.open)}</td><td>${room(s.closed)}</td><td class="msg">${s.findings.map(f => `${esc(f.team)} ${esc(f.room)}: [${esc(f.severity)}] ${esc(f.message)}`).join('<br>') || '-'}</td></tr>`).join('') + '</table>';
+  if ((a.findings || []).length) html += `<details><summary>All ${a.findings.length} findings: what a decision cost with all four hands in view. The right play at the table can be among them.</summary><table><tr><th>Board</th><th>Room</th><th>Team</th><th>Kind</th><th>Finding</th></tr>`
+    + a.findings.map(f => `<tr><td>${esc(f.board)}</td><td>${esc(f.room)}</td><td>${esc(f.team)}</td><td>${f.kind}</td><td class="msg">[${esc(f.severity)}] ${esc(f.message)}</td></tr>`).join('') + '</table></details>';
+  return html;
+}
+
+// Which build each engine played (engineVersions: asked on GET / at the match's start and end; two
+// builds, "a → b", when it was updated while the match was paused). Empty before 2026-12-03.
+function versionsText(j) {
+  const v = j.engineVersions || {};
+  const of = name => (v[name] || v[Object.keys(v).find(k => k.toLowerCase() === String(name).toLowerCase())] || []).join(' → ');
+  const parts = [...new Set([j.home, j.away])].filter(n => of(n)).map(n => `${n} ${of(n)}`);
+  return parts.length ? 'Builds: ' + parts.join(' · ') : '';
+}
+
+async function showDetail() {
+  const j = jobs.find(x => x.id === selected);
+  if (!j) { $('detail').hidden = true; return; }
+  $('detail').hidden = false;
+  $('detailTitle').textContent = `${j.home} v ${j.away} — ${j.state}${j.wall ? ', ' + j.wall : ''}`;
+  $('detailVersions').textContent = versionsText(j);
+  $('detailControls').innerHTML = controls(j)
+    + (j.paused ? ' <span class="paused-note">Paused -- the board in play finishes first, then the match waits.</span>' : '');
+  $('detailWarn').textContent = j.warnings.join('\n');
+  if (logFor !== j.id) { logFor = j.id; logNext = 0; $('log').textContent = ''; }
+  const r = await api(`/api/matches/${j.id}/log?from=${logNext}`);
+  if (r.lines.length) {
+    const pre = $('log'); const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent += r.lines.join('\n') + '\n';
+    if (atEnd) pre.scrollTop = pre.scrollHeight;
+  }
+  logNext = r.next;
+  await showAnalysis(j);
+  if (j.state !== 'Queued') {
+    const files = await api(`/api/matches/${j.id}/files`);
+    $('files').innerHTML = files.filter(f => f.name !== 'pause').map(f => `<a href="/api/matches/${j.id}/files/${encodeURIComponent(f.name)}">${esc(f.name)}</a>`).join('');
+  } else $('files').innerHTML = '';
+}
+
+$('form').addEventListener('submit', submit);
+// "Each table at its own pace" follows the pace (ticked at 0) until the operator sets it by hand.
+for (const [pace, box] of [['pace', 'independentRooms'], ['rrPace', 'rrIndependent']]) {
+  const sync = () => { if (!$(box).dataset.touched) $(box).checked = Number($(pace).value) === 0; };
+  $(pace).addEventListener('input', sync);
+  $(box).addEventListener('change', () => { $(box).dataset.touched = '1'; });
+  sync();
+}
+$('home').addEventListener('change', onPick);
+$('away').addEventListener('change', onPick);
+$('homeCard').addEventListener('change', onCard);
+$('awayCard').addEventListener('change', onCard);
+$('accHomeCard').addEventListener('change', accCheckCards);
+$('accAwayCard').addEventListener('change', accCheckCards);
+$('accParallel').addEventListener('change', onAccParallel);
+$('acceptForm').addEventListener('submit', submitAccept);
+$('accCancel').addEventListener('click', () => { $('acceptDlg').close(); accepting = null; });
+$('liveMsgForm').addEventListener('submit', ev => { ev.preventDefault(); setLiveMessage($('liveMsg').value); });
+$('liveMsgClear').addEventListener('click', () => { $('liveMsg').value = ''; setLiveMessage(''); });
+$('srcGen').addEventListener('change', onSource);
+$('srcPbn').addEventListener('change', onSource);
+$('tabMatch').addEventListener('click', () => showTab(false));
+$('tabRr').addEventListener('click', () => showTab(true));
+$('rrForm').addEventListener('submit', rrSubmit);
+$('rrSrcGen').addEventListener('change', rrSource);
+$('rrSrcPbn').addEventListener('change', rrSource);
+for (const id of ['rrBoards', 'rrStart', 'rrNewBoards']) $(id).addEventListener('input', rrPlan);
+$('rrEngines').addEventListener('change', () => { rrShowCards(); rrPlan(); });
+// A click on a card picker must not tick or untick its engine (it sits inside the engine's label).
+// "+ card" adds an entry of the engine on another card, × takes one out; an extra entry's own label never unticks it.
+$('rrEngines').addEventListener('click', ev => {
+  const add = ev.target.closest('button.rrAdd'), del = ev.target.closest('button.rrDel');
+  if (add || del || ev.target.closest('select.rrCard') || ev.target.closest('label.rrExtra')) ev.preventDefault();
+  if (add) { rrAddCard(add.closest('label')); rrPlan(); }
+  if (del) { del.closest('label').remove(); rrPlan(); }
+});
+$('events').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-ev]');
+  if (b) { stopEvent(b.dataset.ev); return; }
+  const p = ev.target.closest('button[data-ev-parallel]');
+  if (p) { parallelEvent(p.dataset.evParallel); return; }
+  const tr = ev.target.closest('tr[data-id]');
+  if (tr) { select(tr.dataset.id); loadJobs(); }
+});
+$('detailControls').addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (b) act(b.dataset.id, b.dataset.act);
+});
+$('jobFilter').value = jobView.text;
+$('showArchived').checked = jobView.archived;
+$('jobFilter').addEventListener('input', () => { jobView.text = $('jobFilter').value.trim(); saveJobView(); loadJobs().catch(() => {}); });
+$('showArchived').addEventListener('change', () => { jobView.archived = $('showArchived').checked; saveJobView(); loadJobs().catch(() => {}); });
+$('jobTabs').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-tab]');
+  if (!b) return;
+  jobView.tab = b.dataset.tab; saveJobView(); loadJobs().catch(() => {});
+});
+$('archiveOld').addEventListener('click', async () => {
+  if (!confirm('Archive every finished or closed match that ended more than 7 days ago?\n\nThey leave the main list (Show archived brings them back); files and results are kept. A finished match with void boards to replay is left out.')) return;
+  try { const r = await api('/api/matches/archive-old?days=7', { method: 'POST' }); alert(`${r.archived} match${r.archived === 1 ? '' : 'es'} archived.`); }
+  catch (e) { alert(e.message); }
+  await loadJobs();
+});
+$('jobs').addEventListener('click', ev => {
+  if (ev.target.closest('a')) return;   // the Live link opens its page, without selecting the row
+  const b = ev.target.closest('button');
+  if (b) { act(b.dataset.id, b.dataset.act); return; }
+  const tr = ev.target.closest('tr[data-id]');
+  if (tr) { select(tr.dataset.id); loadJobs(); }
+});
+
+$('requests').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-req], a[data-req]');
+  if (b) { ev.preventDefault(); requestAction(b.dataset.id, b.dataset.req); }
+});
+
+recallTour();
+(async () => {
+  try { await loadConfig(); await loadEngines(); } catch (e) { $('formMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  await loadJobs();
+  await openAsked();
+  await loadRequests().catch(() => {});
+  setInterval(() => loadJobs().catch(() => {}), 2000);
+  setInterval(() => loadRequests().catch(() => {}), 15000);
+  loadSite().catch(() => {});
+  setInterval(() => loadSite().catch(() => {}), 15000);
+})();
+</script>
+<footer class="about"><span id="about">ABRA &ndash; Aagaard's Bridge Robot Arena</span>
+  <form id="signOut" method="post" action="/logout" hidden><button class="small">Sign out</button></form></footer>
+<script>
+fetch('/api/config').then(r => r.json()).then(c => {
+  document.getElementById('about').textContent = c.title;
+  document.getElementById('signOut').hidden = !c.signIn;
+});
+</script>
+</body>
+</html>

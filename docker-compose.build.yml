@@ -1,0 +1,8 @@
+# For developers: builds the images from this folder instead of downloading them.
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  match-control: { build: { context: ., target: match-control } }
+  # With docker-compose.docker.yml before this file, add its helper: docker-view: { build: { context: ., target: match-control } }
+  live-host: { build: { context: ., target: live-host } }
+  cadabra: { build: { context: ., target: cadabra } }
+  robot-a: { build: { context: ., target: sample-robot } }

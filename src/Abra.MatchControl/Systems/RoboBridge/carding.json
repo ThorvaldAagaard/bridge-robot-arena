@@ -1,0 +1,86 @@
+{
+  "system": "RoboBridge",
+  "robots": [
+    "RoboBridge"
+  ],
+  "cards": [
+    "Robo-Sayc"
+  ],
+  "nearest": {
+    "Robo-Sayc": [
+      "SAYC"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "king",
+      "touchingHonours": "top",
+      "length": "thirdAndLowest",
+      "secondFromNothing": true,
+      "fromDoubleton": "top",
+      "fromThreeSmall": "middle",
+      "fromFourSmall": "second",
+      "fromFiveSmall": null,
+      "fromHxx": "lowest"
+    },
+    "notrump": {
+      "fromAK": null,
+      "touchingHonours": "top",
+      "length": null,
+      "secondFromNothing": true,
+      "fromDoubleton": null,
+      "fromThreeSmall": "middle",
+      "fromFourSmall": "second",
+      "fromFiveSmall": null,
+      "fromHxx": "lowest"
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "onDeclarersLead": {
+      "suit": "count",
+      "notrump": "count"
+    },
+    "discards": {
+      "suit": "suitPreference",
+      "notrump": "suitPreference"
+    },
+    "discardScheme": {
+      "positive": [
+        3,
+        6,
+        9
+      ],
+      "suitBelow": [
+        2,
+        5,
+        8
+      ],
+      "suitAbove": [
+        4,
+        7,
+        10
+      ]
+    },
+    "attitude": "highEncourages",
+    "count": "highLowEven",
+    "residualCount": null,
+    "countInTrumps": null,
+    "trumpSignal": "none",
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": false,
+    "suitPreferenceOnAceLead": true,
+    "suitPreferenceWhenDummyShort": true,
+    "suitPreferenceWhenGivingRuff": null
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": true,
+    "attitude": true,
+    "count": true
+  }
+}

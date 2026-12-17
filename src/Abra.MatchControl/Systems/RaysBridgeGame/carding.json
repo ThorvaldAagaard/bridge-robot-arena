@@ -1,0 +1,68 @@
+{
+  "system": "RaysBridgeGame",
+  "robots": [
+    "RaysBridgeGame"
+  ],
+  "cards": [
+    "Rays-Sayc"
+  ],
+  "nearest": {
+    "Rays-Sayc": [
+      "SAYC"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "king",
+      "touchingHonours": "bottom",
+      "length": "lowest",
+      "secondFromNothing": false,
+      "fromDoubleton": "low",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "king",
+      "touchingHonours": "bottom",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": "low",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "asLength",
+      "fromFiveSmall": "asLength",
+      "fromHxx": null
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "onDeclarersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "discards": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "attitude": null,
+    "count": null,
+    "residualCount": false,
+    "countInTrumps": false,
+    "trumpSignal": "none",
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": false,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": false
+  },
+  "reads": {
+    "honourLeads": null,
+    "lengthLeads": null,
+    "attitude": false,
+    "count": false
+  }
+}

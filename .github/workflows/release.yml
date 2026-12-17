@@ -1,0 +1,59 @@
+# A tag v1.2.3 builds the images and publishes them as ghcr.io/<owner>/<image>:1.2.3 (and :latest).
+name: Release
+on:
+  push: { tags: ["v*.*.*"] }
+permissions: { contents: read, packages: write }
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+    permissions: { contents: read }
+  images:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: match-control, image: abra-match-control }
+          - { target: live-host, image: abra-live-host }
+          - { target: sample-robot, image: abra-sample-robot }
+          - { target: cadabra, image: cadabra }
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag and Directory.Build.props must name the same version
+        run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" Directory.Build.props
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The GitHub release, with the wrapper for Windows robots ready to run: no .NET and no source code needed.
+  windows:
+    needs: images
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: |
+          dotnet publish src/Abra.TmSeatApi -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o abra-windows-robot
+          cp -r tools/windows-robot/* LICENSE abra-windows-robot/
+          mkdir abra-windows-robot/robot && echo "Copy your robot here to run it in a container. See README.txt." > abra-windows-robot/robot/README.txt
+          zip -qr abra-windows-robot.zip abra-windows-robot
+      - run: gh release create "$GITHUB_REF_NAME" abra-windows-robot.zip --title "ABRA ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

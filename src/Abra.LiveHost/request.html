@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request a Robot Match</title>
+<!--
+  Abra.LiveHost's /request page: a visitor asks for a robot match. The request goes on a list
+  (MatchRequests.cs); an operator at Match Control accepts or declines it, and an accepted match is
+  streamed on the live page like any other.
+  The colours are the live page's (Abra.SeatMatch/Watch/watch.html), so the two read as one site.
+-->
+<style>
+  :root {
+    --bg: #0d1f17;
+    --panel: #10261b;
+    --field: #0b1a13;
+    --ink: #f2f5f3;
+    --muted: #a9c2b4;
+    --line: #2a4b3a;
+    --home: #4aa3ff;
+    --away: #ff8a5c;
+    --act: #ffd84a;
+    --ok: #5fd36a;
+    --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
+  .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: .01em; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  a { color: var(--act); }
+  .lead { color: var(--muted); margin: 8px 0 20px; max-width: 64ch; }
+  /* How each robot reads the other's card, under the card pickers. */
+  .reads { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--field); font-size: 13px; }
+  .reads .rh { color: var(--muted); margin-bottom: 4px; }
+  .reads div + div { margin-top: 3px; }
+  .reads .q { display: inline-block; min-width: 5.5em; padding: 0 6px; border-radius: 4px; font-size: 12px; text-align: center; margin-right: 6px; border: 1px solid currentColor; }
+  .reads .q.good { color: var(--ok); }
+  .reads .q.weak { color: var(--act); }
+  .reads .q.bad { color: var(--bad); }
+  .reads .q.unk { color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+  label { display: block; color: var(--muted); font-size: 13px; margin: 12px 0 4px; }
+  input, select, textarea {
+    width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--field); color: var(--ink); font: inherit;
+  }
+  textarea { min-height: 70px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--act); outline-offset: 1px; border-color: transparent; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; gap: 0; } }
+  .vs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: end; }
+  .vs .v { color: var(--muted); padding-bottom: 10px; }
+  @media (max-width: 560px) { .vs { grid-template-columns: 1fr; gap: 0; } .vs .v { display: none; } }
+  .home-sel { border-left: 4px solid var(--home); }
+  .away-sel { border-left: 4px solid var(--away); }
+  .choice { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 4px; }
+  .choice label { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--ink); font-size: 15px; cursor: pointer; }
+  .choice input { width: auto; margin: 0; accent-color: var(--act); }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  button {
+    margin-top: 18px; padding: 10px 22px; border: 0; border-radius: 8px; cursor: pointer;
+    background: var(--act); color: #1a1a1a; font: inherit; font-weight: 700;
+  }
+  button:disabled { opacity: .55; cursor: default; }
+  .msg { margin-top: 12px; min-height: 1.5em; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .closed { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.when { color: var(--muted); white-space: nowrap; }
+  .h { color: var(--home); } .a { color: var(--away); }
+  .status { font-weight: 600; white-space: nowrap; }
+  .st-pending { color: var(--act); } .st-accepted { color: var(--ok); } .st-rejected { color: var(--muted); }
+  .note { color: var(--muted); font-size: 13px; }
+  @media (max-width: 560px) { th.by, td.by { display: none; } }
+  footer { text-align: center; color: var(--muted); font-size: 14px; margin-top: 24px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Request a robot match</h1>
+    <a href="./">&larr; Live match</a>
+  </div>
+  <p class="lead">
+    Pick two bridge robots and we will play them against each other, a team match in two rooms,
+    streamed live on this site. Requests are reviewed by hand, and one match plays at a time,
+    so yours may wait a while. You can have one request waiting at a time.
+  </p>
+
+  <section class="panel" id="formPanel">
+    <h2>Your match</h2>
+    <p class="closed" id="closed" hidden>Requests are closed right now. Please look in again later.</p>
+    <form id="form" novalidate>
+      <!-- ?replay=<past match id> (the past matches' Replay link): the same robots and boards again. -->
+      <div id="replayBox" hidden>
+        <label>Replay</label>
+        <div class="hint" id="replayNote"></div>
+      </div>
+      <div id="pickBox">
+      <div class="vs">
+        <div><label for="home">Home team</label><select id="home" class="home-sel" required></select></div>
+        <div class="v">v</div>
+        <div><label for="away">Away team</label><select id="away" class="away-sel" required></select></div>
+      </div>
+      <div class="vs">
+        <div><label for="homeCard">Home plays</label><select id="homeCard" class="home-sel"></select></div>
+        <div class="v"></div>
+        <div><label for="awayCard">Away plays</label><select id="awayCard" class="away-sel"></select></div>
+      </div>
+      <div class="hint">The system (convention card) each robot plays. Its default is first; a robot with one card has no choice.
+        <a id="ccLink" href="{{CARD_PAGE_URL}}" target="_blank" rel="noopener" hidden>Compare the two cards.</a></div>
+      <div class="reads" id="reads" hidden></div>
+      <div class="hint" id="engineNote"></div>
+
+      <label>Boards</label>
+      <div class="choice">
+        <label><input type="radio" name="source" value="gen" id="srcGen" checked> New random deals</label>
+        <label><input type="radio" name="source" value="pbn" id="srcPbn"> My own boards (PBN file)</label>
+        <label><input type="radio" name="source" value="paste" id="srcPaste"> Paste a board (deal, PBN or BBO link)</label>
+      </div>
+      <!-- ?board=<anything the box takes> fills it in, so a "play this board" link can point here. -->
+      <div id="pasteBox" hidden>
+        <textarea id="paste" maxlength="200000" spellcheck="false" autocomplete="off"
+          placeholder="W:T3.Q953.J865.Q96 Q542.AT2.A2.AKT2 96.KJ74.7.J87543 AKJ87.86.KQT943.&#10;or a BBO hand viewer link, a tinyurl.com link from the Bridge Challenge site, LIN or PBN text"></textarea>
+        <div class="note">One board per line for deals. Put the board number first (<code>4 W:T3.Q953...</code>) to get its dealer and
+          vulnerability; without one the seat named first deals and nobody is vulnerable. The auction and play of a link are not used: both robots bid and play the board afresh.</div>
+      </div>
+      <div class="row">
+        <div><label for="boards">How many boards (1&ndash;64)</label><input id="boards" type="number" min="1" max="64" value="16" required></div>
+        <div id="fileBox" hidden><label for="pbn">PBN file</label><input id="pbn" type="file" accept=".pbn,text/plain"></div>
+        <!-- BigDeal seed: Match Control deals from it; the same seed, the same boards. -->
+        <div id="seedBox"><label for="seed">Seed (optional)</label><input id="seed" maxlength="60" placeholder="random" pattern="[A-Za-z0-9_\-]{2,60}" autocomplete="off">
+          <div class="note">Use the same seed in several requests to get the same boards in each match. Leave it empty for new boards.</div></div>
+      </div>
+      <div class="hint" id="fileNote"></div>
+      </div>
+
+      <!-- The pace on the live page (Match Control's pace, ms between decisions): one of MatchRequests.Paces. -->
+      <div class="row">
+        <div><label for="pace">Speed on the live page</label><select id="pace">
+          <option value="0">No pause (as fast as the robots play)</option>
+          <option value="100">Fast (0.1 s a call or card)</option>
+          <option value="200" selected>Normal (0.2 s)</option>
+          <option value="800">Slow (0.8 s)</option>
+          <option value="1500">Very slow (1.5 s)</option>
+        </select></div>
+      </div>
+      <!-- Off the stream (MatchRequest.Stream = false): Match Control plays it beside the streamed match, so it skips
+           the queue for the one live page. -->
+      <div class="choice"><label><input type="checkbox" id="stream" checked> Show it live on this page</label></div>
+      <div class="note">Untick it to have your match played without waiting for its turn on the live page: it runs beside
+        the match being shown. You find the result in the past matches, and it may still appear here if the
+        live page is free while it plays.</div>
+
+      <div class="row">
+        <div><label for="name">Your name (shown on the list below)</label><input id="name" maxlength="60" autocomplete="name" required></div>
+        <div><label for="contact">E-mail (optional, never shown)</label><input id="contact" type="email" maxlength="120" autocomplete="email">
+          <div class="note">Only used if we have a question about your request, or if your match has to stop.</div></div>
+      </div>
+      <div class="note" id="discordNote" hidden>Your match is announced on our <span class="discord">Discord server</span> when it starts,
+        and the result is posted there when it ends, with a link to the boards and the PBN file.</div>
+      <label for="comment">Anything we should know (optional)</label>
+      <textarea id="comment" maxlength="1000"></textarea>
+      <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" tabindex="-1" autocomplete="off"></div>
+
+      <button type="submit" id="send">Send request</button>
+      <div class="msg" id="msg" role="status"></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Requests</h2>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>When</th><th>Match</th><th>Boards</th><th class="by">By</th><th>Status</th></tr></thead>
+        <tbody id="list"><tr><td colspan="5" class="note">Loading&hellip;</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>ABRA {{ABRA_VERSION}} &ndash; Aagaard's Bridge Robot Arena &middot; <a href="./">Live match</a></footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+// The host's setting DISCORD_INVITE_URL: the invitation to the Discord server where Match Control posts a match's start
+// and result. Empty = Discord is not mentioned.
+const DISCORD_INVITE = '{{DISCORD_INVITE_URL}}';
+const discordLink = text => `<a href="${DISCORD_INVITE}" target="_blank" rel="noopener">${text}</a>`;
+$('discordNote').hidden = !DISCORD_INVITE;
+for (const e of document.querySelectorAll('.discord')) e.innerHTML = discordLink(e.textContent);
+const MAX_BOARDS = 64, MAX_BYTES = 2 * 1024 * 1024;
+let engines = [], pbnText = null, pbnName = null, pbnBoards = 0;
+// A replay of a past match (?replay=<id>): its teams and boards come from the match, so the pickers are hidden.
+const REPLAY = new URLSearchParams(location.search).get('replay');
+let replay = null;
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+async function loadEngines() {
+  const r = await fetch('api/request/engines', { cache: 'no-store' });
+  // Every robot Match Control lists, sorted as there; one not open for requests shows greyed out.
+  engines = (r.ok ? await r.json() : []).sort((x, y) => x.name.localeCompare(y.name, 'en', { sensitivity: 'base' }));
+  const open = engines.filter(e => e.available !== false);
+  if (open.length < 1) { $('form').hidden = true; $('closed').hidden = false; return; }
+  for (const sel of [$('home'), $('away')])
+    sel.innerHTML = engines.map(e => e.available === false
+      ? `<option disabled>${esc(e.name)} (not available)</option>`
+      : `<option>${esc(e.name)}</option>`).join('');
+  $('home').value = open[0].name;
+  $('away').value = (open[1] ?? open[0]).name;
+  onPick();
+}
+
+// The cards a robot can be entered with (Match Control's list, default first); an older list has none.
+function fillCards(side) {
+  const e = engines.find(x => x.name === $(side).value);
+  const cards = (e && e.cards && e.cards.length) ? e.cards : [];
+  const sel = $(side + 'Card');
+  sel.innerHTML = cards.length
+    ? cards.map(c => `<option value="${esc(c)}">${esc(c)}${c === e.defaultCard ? ' (default)' : ''}</option>`).join('')
+    : '<option value="">its own system</option>';
+  sel.value = (e && e.defaultCard) || cards[0] || '';
+  sel.disabled = cards.length <= 1;
+}
+
+// The convention-card page, showing the two chosen cards side by side.
+function onCard() {
+  const cards = [$('homeCard').value, $('awayCard').value].filter(Boolean);
+  const cardPage = '{{CARD_PAGE_URL}}';   // the host's setting; empty = no link
+  $('ccLink').hidden = !cardPage;
+  $('ccLink').href = cardPage + (cards.length ? '?cards=' + encodeURIComponent([...new Set(cards)].join(',')) : '');
+  showReads();
+}
+
+// How each robot reads the other's card, before the request is sent: Match Control's card alignment, the
+// same check the organiser sees when accepting. Each line is one direction: the reader, the card it meets, and the
+// name it goes by -- the card itself, the nearest card it knows, only the general system, or nothing.
+const QUALITY = {
+  exact: ['exact', 'good'], table: ['own card', 'good'], nearest: ['nearest', 'weak'],
+  generic: ['general', 'weak'], none: ['unknown', 'bad'], unchecked: ['not known', 'unk'],
+};
+function readLine(reader, opponent, card, r) {
+  const [tag, cls] = QUALITY[r.quality] || [r.quality, 'unk'];
+  const model = r.told && r.told.startsWith('Systems/') ? r.told.slice(8) : null;
+  let how;
+  if (model) how = r.quality === 'exact' ? 'with its own model of that card' : `with its model of ${esc(model)}, the nearest it has`;
+  else if (r.quality === 'exact') how = 'knows that card';
+  else if (r.quality === 'table') how = `with its own card for ${esc(r.robot || opponent)}`;
+  else if (r.quality === 'nearest') how = `as ${esc(r.told || r.robot || '?')}, the nearest card it knows`;
+  else if (r.quality === 'generic') how = `only as ${esc(r.told || r.robot || '?')}, the general system`;
+  else if (r.quality === 'none') how = 'has no card for it, so it is told nothing about it';
+  else how = `is told ${esc(r.told || card)}; its server does not say which cards it reads`;
+  return `<div><span class="q ${cls}">${esc(tag)}</span><b>${esc(reader)}</b> reads ${esc(opponent)}'s ${esc(card)}: ${how}</div>`;
+}
+function showReads() {
+  const box = $('reads');
+  const h = engines.find(e => e.name === $('home').value), a = engines.find(e => e.name === $('away').value);
+  const cardOf = (e, side) => $(side + 'Card').value || (e && e.defaultCard) || '';
+  const lines = [];
+  for (const [reader, opp, side] of [[h, a, 'away'], [a, h, 'home']]) {
+    if (!reader || !opp || reader === opp) continue;
+    const card = cardOf(opp, side);
+    const r = reader.reads && reader.reads[opp.name] && reader.reads[opp.name][card];
+    if (r) lines.push(readLine(reader.name, opp.name, card, r));
+  }
+  box.hidden = !lines.length;
+  box.innerHTML = lines.length ? '<div class="rh">How each robot reads the other\'s card</div>' + lines.join('') : '';
+}
+
+function onPick() {
+  fillCards('home'); fillCards('away'); onCard();
+  const notes = [$('home').value, $('away').value].map(n => engines.find(e => e.name === n)).filter(e => e && e.note).map(e => `${e.name}: ${e.note}`);
+  $('engineNote').textContent = notes.join(' · ');
+}
+
+// The boards a request plays from: the chosen file or the pasted board(s), whichever source is picked.
+let pasted = { text: null, name: null, boards: 0, error: null };
+function ownSource() {
+  if ($('srcPbn').checked) return { text: pbnText, name: pbnName, boards: pbnBoards };
+  if ($('srcPaste').checked) return pasted;
+  return null;
+}
+
+function onSource() {
+  const file = $('srcPbn').checked, paste = $('srcPaste').checked;
+  $('fileBox').hidden = !file;
+  $('pasteBox').hidden = !paste;
+  $('seedBox').hidden = file || paste;
+  if (file) $('fileNote').textContent = pbnText ? fileLine() : 'The first boards of the file are played, in its order.';
+  else if (paste) showPasted();
+  else $('fileNote').textContent = '';
+}
+
+function showPasted() {
+  if (pasted.error) $('fileNote').innerHTML = `<span class="bad">${esc(pasted.error)}</span>`;
+  else if (!pasted.text) $('fileNote').textContent = '';
+  else {
+    $('fileNote').textContent = fileLine();
+  }
+}
+
+// ---- Pasted boards -> PBN text. Takes PBN text, PBN deals ("N:..." one per line, an optional board number
+// first), LIN (md|...), a BBO hand viewer link (lin= or n=/e=/s=/w=) and a tinyurl.com link to one, which the
+// live host resolves (api/request/resolve). Only the deal, board number, dealer and vulnerability are kept.
+const SEATS = 'NESW';
+const VULS = ['None', 'NS', 'EW', 'All', 'NS', 'EW', 'All', 'None', 'EW', 'All', 'None', 'NS', 'All', 'None', 'NS', 'EW'];
+const boardDealer = b => SEATS[(b - 1) % 4];
+const boardVul = b => VULS[(b - 1) % 16];
+
+// "SQ542HAT2DA2CAKT2" (LIN / hand viewer, any case, 10 for T) -> {S:'Q542',H:'AT2',D:'A2',C:'AKT2'}
+function suitsFromLetters(h) {
+  const out = { S: '', H: '', D: '', C: '' }; let suit = null;
+  for (const ch of h.toUpperCase().replace(/10/g, 'T')) {
+    if ('SHDC'.includes(ch)) suit = ch;
+    else if (suit && 'AKQJT98765432'.includes(ch)) out[suit] += ch;
+  }
+  return out;
+}
+// "Q542.AT2.A2.AKT2" (PBN) -> suits; '-' is a void.
+function suitsFromDots(h) {
+  const p = h.replace(/-/g, '').toUpperCase().replace(/10/g, 'T').split('.');
+  return p.length === 4 ? { S: p[0], H: p[1], D: p[2], C: p[3] } : null;
+}
+
+// hands: {N,E,S,W} of suits (one may be missing: it gets the rest of the pack). -> PBN deal string, or throws.
+function dealString(hands) {
+  const missing = [...SEATS].filter(s => !hands[s]);
+  const seen = new Set();
+  for (const s of SEATS) for (const su of 'SHDC') for (const c of (hands[s]?.[su] || '')) {
+    if (seen.has(su + c)) throw new Error(`The ${su}${c} is in two hands.`);
+    seen.add(su + c);
+  }
+  if (missing.length === 1) {
+    const rest = { S: '', H: '', D: '', C: '' };
+    for (const su of 'SHDC') for (const c of 'AKQJT98765432') if (!seen.has(su + c)) rest[su] += c;
+    hands[missing[0]] = rest;
+  } else if (missing.length > 1) throw new Error('A board needs at least three hands.');
+  for (const s of SEATS) {
+    const n = 'SHDC'.split('').reduce((t, su) => t + hands[s][su].length, 0);
+    if (n !== 13) throw new Error(`${s} has ${n} cards, not 13.`);
+  }
+  return 'N:' + [...SEATS].map(s => 'SHDC'.split('').map(su => hands[s][su]).join('.')).join(' ');
+}
+
+function pbnGame(board, dealer, vul, deal) {
+  return `[Event "Pasted board"]\n[Board "${board}"]\n[Dealer "${dealer}"]\n[Vulnerable "${vul}"]\n[Deal "${deal}"]\n`;
+}
+
+// LIN text (pipe-separated): each md| is a board; ah|Board N| and sv| go with it.
+function fromLin(lin) {
+  const parts = lin.split('|'), games = [];
+  let board = null, vul = null;
+  const VUL = { o: 'None', 0: 'None', n: 'NS', e: 'EW', b: 'All' };
+  const flush = md => {
+    const dealer = { 1: 'S', 2: 'W', 3: 'N', 4: 'E' }[md[0]];
+    if (!dealer) throw new Error('That LIN has no dealer in its md| tag.');
+    const hs = md.slice(1).split(','), hands = {};
+    ['S', 'W', 'N', 'E'].forEach((seat, i) => { if (hs[i] && hs[i].trim()) hands[seat] = suitsFromLetters(hs[i]); });
+    const b = board || games.length + 1;
+    games.push(pbnGame(b, dealer, vul || boardVul(b), dealString(hands)));
+    board = vul = null;
+  };
+  // The tags of a board may come on either side of its md|: collect the board, then flush at the next md| or the end.
+  let pending = null;
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const tag = parts[i].trim().toLowerCase(), val = parts[i + 1];
+    if (tag === 'md') { if (pending) flush(pending); pending = val; }
+    else if (tag === 'ah') { const m = /(\d+)/.exec(val); if (m) board = +m[1]; }
+    else if (tag === 'sv') vul = VUL[val.trim().toLowerCase()] || null;
+    else if (tag === 'qx') { const m = /(\d+)/.exec(val); if (m && !board) board = +m[1]; }
+  }
+  if (pending) flush(pending);
+  return games;
+}
+
+// A bridgebase.com hand viewer URL: lin=..., or n=/e=/s=/w= hands with d= dealer, v= vulnerability, b= board.
+function fromHandViewer(url) {
+  const q = url.searchParams;
+  if (q.get('lin')) return fromLin(q.get('lin'));
+  const hands = {};
+  for (const s of SEATS) if (q.get(s.toLowerCase())) hands[s] = suitsFromLetters(q.get(s.toLowerCase()));
+  if (Object.keys(hands).length < 3) throw new Error('That BBO link holds no deal (no lin= and no hands).');
+  const b = +(q.get('b') || 1) || 1;
+  const dealer = (q.get('d') || '').toUpperCase();
+  const vul = { '-': 'None', o: 'None', n: 'NS', e: 'EW', b: 'All' }[(q.get('v') || '').toLowerCase()];
+  return [pbnGame(b, SEATS.includes(dealer) && dealer ? dealer : boardDealer(b), vul || boardVul(b), dealString(hands))];
+}
+
+// Bare PBN deals, one per line: "[board] N:hand hand hand hand". Hands go clockwise from the seat named.
+function fromDeals(text) {
+  const games = [];
+  for (const raw of text.split('\n')) {
+    const m = /^\s*(?:(?:board\s*)?(\d{1,3})\s*[:.\s]\s*)?([NESW])\s*:\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$/i.exec(raw);
+    if (!m) { if (raw.trim()) throw new Error(`Not a deal: "${raw.trim().slice(0, 60)}"`); continue; }
+    const b = m[1] ? +m[1] : games.length + 1;
+    const first = SEATS.indexOf(m[2].toUpperCase()), hands = {};
+    for (let i = 0; i < 4; i++) {
+      const h = suitsFromDots(m[3 + i]);
+      if (!h) throw new Error(`"${m[3 + i]}" is not a hand (four suits, spades first, with dots between).`);
+      hands[SEATS[(first + i) % 4]] = h;
+    }
+    // A board number brings its dealer and vulnerability; without one the seat named first deals, nobody vulnerable.
+    games.push(m[1] ? pbnGame(b, boardDealer(b), boardVul(b), dealString(hands)) : pbnGame(b, SEATS[first], 'None', dealString(hands)));
+  }
+  return games;
+}
+
+async function pastedToPbn(text) {
+  text = text.trim();
+  if (!text) return null;
+  // PBN as written: whole games are used as they are, like a file; bare [Deal] tags become boards.
+  if (/\[Deal\s+"/i.test(text)) {
+    if (/\[Board\s+"/i.test(text)) return { text, games: countBoards(text) };
+    const deals = [...text.matchAll(/\[Deal\s+"([^"]*)"\]/gi)].map(m => m[1]).join('\n');
+    const games = fromDeals(deals);
+    return { text: games.join('\n'), games: games.length };
+  }
+  if (/^https?:\/\//i.test(text)) {
+    let url;
+    try { url = new URL(text.split(/\s/)[0]); } catch { throw new Error('That is not a link this box can read.'); }
+    if (/(^|\.)tinyurl\.com$/i.test(url.hostname)) {
+      const r = await fetch(`api/request/resolve?url=${encodeURIComponent(url.href)}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(await r.text() || 'That short link could not be opened.');
+      url = new URL((await r.json()).url);
+    }
+    if (!/(^|\.)bridgebase\.com$/i.test(url.hostname)) throw new Error('Links from bridgebase.com (the hand viewer) or tinyurl.com only. Paste the deal itself instead.');
+    const games = fromHandViewer(url);
+    return { text: games.join('\n'), games: games.length };
+  }
+  if (/(^|\|)md\|/i.test(text)) { const games = fromLin(text); return { text: games.join('\n'), games: games.length }; }
+  const games = fromDeals(text);
+  return { text: games.join('\n'), games: games.length };
+}
+
+let pasteSeq = 0;
+async function onPaste() {
+  const seq = ++pasteSeq;
+  let next = { text: null, name: null, boards: 0, error: null };
+  try {
+    const got = await pastedToPbn($('paste').value);
+    if (got && got.games === 0) next.error = 'No boards with a [Board] and a [Deal] in that text.';
+    else if (got) {
+      const first = /\[Board\s+"(\d+)"/.exec(got.text);
+      next = { text: got.text, boards: got.games, error: null,
+               name: got.games === 1 && first ? `board ${first[1]}.pbn` : 'pasted boards.pbn' };
+      if (new Blob([got.text]).size > MAX_BYTES) next = { text: null, name: null, boards: 0, error: 'That is more than 2 MB.' };
+    }
+  } catch (e) { next.error = e.message || String(e); }
+  if (seq !== pasteSeq) return; // a later paste won
+  pasted = next;
+  if (pasted.text) $('boards').value = Math.min(pasted.boards, MAX_BOARDS); // a paste is played whole
+  onSource();
+}
+
+// Distinct [Board] tags that come with a [Deal]: what can be played (the server counts the same way).
+function countBoards(text) {
+  const boards = new Set(); let deals = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('[Board ')) boards.add(line);
+    else if (line.startsWith('[Deal ')) deals++;
+  }
+  return Math.min(boards.size, deals);
+}
+
+function fileLine() {
+  const { name, boards } = ownSource();
+  return `${name}: ${boards} board${boards === 1 ? '' : 's'}. The first ${Math.min(boards, +$('boards').value || 0)} will be played.`;
+}
+
+async function onFile() {
+  pbnText = pbnName = null; pbnBoards = 0;
+  const f = $('pbn').files[0];
+  if (!f) { onSource(); return; }
+  if (f.size > MAX_BYTES) { $('fileNote').innerHTML = '<span class="bad">That file is larger than 2 MB.</span>'; return; }
+  const text = await f.text();
+  const n = countBoards(text);
+  if (n === 0) { $('fileNote').innerHTML = '<span class="bad">No boards with a [Deal] in that file. Is it a PBN file?</span>'; return; }
+  pbnText = text; pbnName = f.name; pbnBoards = n;
+  if (+$('boards').value > n) $('boards').value = Math.min(n, MAX_BOARDS);
+  $('fileNote').textContent = fileLine();
+}
+
+async function loadReplay() {
+  if (!REPLAY) return;
+  $('pickBox').hidden = true; $('replayBox').hidden = false;
+  const r = await fetch(`api/request/replay/${encodeURIComponent(REPLAY)}`, { cache: 'no-store' });
+  if (!r.ok) {
+    $('replayNote').innerHTML = `<span class="bad">${esc(await r.text() || 'That match cannot be replayed.')}</span> <a href="request">Ask for a new match instead</a>.`;
+    $('send').disabled = true;
+    return;
+  }
+  replay = await r.json();
+  const closed = [replay.home, replay.away].filter(n => !engines.some(e => e.name === n && e.available !== false));
+  $('replayNote').innerHTML = `<a href="past/${encodeURIComponent(replay.id)}/"><span class="h">${esc(replay.home)}</span> v <span class="a">${esc(replay.away)}</span></a>`
+    + (replay.title ? ` <span class="note">(${esc(replay.title)})</span>` : '')
+    + `: all ${replay.boards} board${replay.boards === 1 ? '' : 's'} played again by the same robots.`
+    + (closed.length ? ` <span class="bad">${esc(closed.join(' and '))} cannot be requested right now.</span>` : '')
+    + ` <a href="request">Ask for a different match instead</a>.`;
+  $('send').disabled = closed.length > 0;
+}
+
+function fail(text) { $('msg').innerHTML = `<span class="bad">${esc(text)}</span>`; }
+
+async function send(ev) {
+  ev.preventDefault();
+  if (REPLAY) return sendReplay();
+  const boards = Math.floor(+$('boards').value);
+  const own = ownSource();
+  if (!(boards >= 1 && boards <= MAX_BOARDS)) return fail(`Boards must be 1-${MAX_BOARDS}.`);
+  if (own && !own.text) return fail($('srcPaste').checked ? (pasted.error || 'Paste a board, or pick new random deals.') : 'Choose a PBN file, or pick new random deals.');
+  if (own && boards > own.boards) return fail(`${$('srcPaste').checked ? 'The pasted text' : 'The file'} holds ${own.boards} board${own.boards === 1 ? '' : 's'}; you asked for ${boards}.`);
+  const seed = own ? '' : $('seed').value.trim();
+  if (seed && !/^[A-Za-z0-9_-]{2,60}$/.test(seed)) { $('seed').focus(); return fail("A seed is 2-60 letters, digits, '-' or '_'."); }
+  if (!$('name').value.trim()) { $('name').focus(); return fail('Please give your name.'); }
+  const body = {
+    home: $('home').value, away: $('away').value, boards, seed: seed || null,
+    homeCard: $('homeCard').value || null, awayCard: $('awayCard').value || null,
+    name: $('name').value, contact: $('contact').value, comment: $('comment').value,
+    website: $('website').value, user: USER, pace: +$('pace').value, stream: $('stream').checked,
+    pbnName: own ? own.name : null, pbn: own ? own.text : null,
+  };
+  $('send').disabled = true; $('msg').textContent = 'Sending…';
+  try {
+    const r = await fetch('api/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await r.text();
+    if (!r.ok) return fail(text || `The request failed (HTTP ${r.status}).`);
+    $('msg').innerHTML = `<span class="ok">Thank you! Your request for ${esc(body.home)} (${esc(body.homeCard || 'its own system')}) v ${esc(body.away)} (${esc(body.awayCard || 'its own system')}) is on the list below. ${whenAccepted(body.stream)}</span>`;
+    $('comment').value = '';
+    await loadList();
+  } catch (e) { fail('Could not reach the server. Please try again.'); }
+  finally { $('send').disabled = false; }
+}
+
+function whenAccepted(stream) {
+  return (stream ? 'Once it is accepted it will be played and streamed live here.'
+                 : 'Once it is accepted it will be played off the live page, without waiting for the match shown here.')
+    + (DISCORD_INVITE ? ` Join our ${discordLink('Discord server')} to see when it starts and how it ends.` : '');
+}
+
+// A replay sends no teams, boards or file: the server takes them from the past match.
+async function sendReplay() {
+  if (!replay) return fail('That match cannot be replayed.');
+  if (!$('name').value.trim()) { $('name').focus(); return fail('Please give your name.'); }
+  const body = {
+    replayOf: replay.id, name: $('name').value, contact: $('contact').value, comment: $('comment').value,
+    website: $('website').value, user: USER, pace: +$('pace').value, stream: $('stream').checked,
+  };
+  $('send').disabled = true; $('msg').textContent = 'Sending…';
+  try {
+    const r = await fetch('api/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await r.text();
+    if (!r.ok) return fail(text || `The request failed (HTTP ${r.status}).`);
+    $('msg').innerHTML = `<span class="ok">Thank you! Your replay of ${esc(replay.home)} v ${esc(replay.away)} is on the list below. ${whenAccepted(body.stream)}</span>`;
+    $('comment').value = '';
+    await loadList();
+  } catch (e) { fail('Could not reach the server. Please try again.'); }
+  finally { $('send').disabled = false; }
+}
+
+const STATUS = {
+  pending: 'Waiting for review',
+  rejected: 'Declined',
+};
+const MATCH_STATE = {
+  Queued: 'Accepted, in the queue', Running: 'Playing now', Finished: 'Played',
+  Failed: 'Accepted, did not finish', Interrupted: 'Accepted, interrupted', Cancelled: 'Cancelled',
+};
+function statusText(r) {
+  if (r.status === 'accepted') return MATCH_STATE[r.matchState] || 'Accepted';
+  return STATUS[r.status] || r.status;
+}
+function when(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+async function loadList() {
+  const r = await fetch('api/request/list', { cache: 'no-store' });
+  if (!r.ok) return;
+  const rows = await r.json();
+  $('list').innerHTML = rows.map(x => {
+    const playing = x.status === 'accepted' && x.matchState === 'Running';
+    // Off the stream (x.stream false): playing, but not on the live page, so no link to it.
+    const st = playing && x.stream === false ? 'Playing now, off the live page' : statusText(x);
+    // Running: the live page. Filed in the past matches (pastId): that match's page, as /past/ links it.
+    const href = playing ? (x.stream === false ? null : './') : x.pastId ? `past/${encodeURIComponent(x.pastId)}/` : null;
+    return `<tr><td class="when">${when(x.createdUtc)}</td>`
+      + `<td><span class="h">${esc(x.home)}</span>${x.homeCard ? ` <span class="note">(${esc(x.homeCard)})</span>` : ''}`
+      + ` v <span class="a">${esc(x.away)}</span>${x.awayCard ? ` <span class="note">(${esc(x.awayCard)})</span>` : ''}</td>`
+      + `<td>${x.boards}${x.replayOf ? ` <span class="note">replay of <a href="past/${encodeURIComponent(x.replayOf)}/">a past match</a></span>`
+                    : x.pbnName ? ` <span class="note">from ${esc(x.pbnName)}</span>`
+                    : x.seed ? ` <span class="note">seed ${esc(x.seed)}</span>` : ''}</td>`
+      + `<td class="by">${esc(x.name)}</td>`
+      + `<td><span class="status st-${esc(x.status)}">${href ? `<a href="${href}">${esc(st)}</a>` : esc(st)}</span>`
+      + `${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="note">No requests yet. Be the first!</td></tr>';
+}
+
+$('form').addEventListener('submit', send);
+$('home').addEventListener('change', onPick);
+$('away').addEventListener('change', onPick);
+$('homeCard').addEventListener('change', onCard);
+$('awayCard').addEventListener('change', onCard);
+$('srcGen').addEventListener('change', onSource);
+$('srcPbn').addEventListener('change', onSource);
+$('srcPaste').addEventListener('change', onSource);
+$('pbn').addEventListener('change', onFile);
+$('paste').addEventListener('input', onPaste);
+$('boards').addEventListener('input', () => { if (ownSource()?.text) $('fileNote').textContent = fileLine(); });
+// ?board=<a deal, PBN or a link>: open the form on that board, as if pasted.
+{
+  const board = new URLSearchParams(location.search).get('board');
+  if (board) { $('srcPaste').checked = true; $('paste').value = board; onPaste(); }
+}
+
+// The Bridge Challenge username (watch.html keeps ?user= from that site's links; ?user= here works too).
+// Fills the name in, and travels with the request even if the name is changed or cleared. Never shown.
+const USER = (() => {
+  const fromUrl = new URLSearchParams(location.search).get('user');
+  try { if (fromUrl) localStorage.setItem('brillUser', fromUrl.slice(0, 60)); return localStorage.getItem('brillUser') || null; }
+  catch { return fromUrl || null; }
+})();
+if (USER && !$('name').value) $('name').value = USER;
+
+// The signed-in account's e-mail (?email= beside ?user=, kept by watch.html too): fills the optional
+// e-mail field in, which the visitor may change or clear. Taken out of the address bar once kept.
+{
+  const q = new URLSearchParams(location.search);
+  let email = q.get('email');
+  try { if (email) localStorage.setItem('brillEmail', email.slice(0, 120)); email = localStorage.getItem('brillEmail'); } catch { }
+  if (q.has('email')) { q.delete('email'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); }
+  if (email && !$('contact').value) $('contact').value = email;
+}
+
+loadEngines().then(loadReplay).catch(() => { $('form').hidden = true; $('closed').hidden = false; });
+loadList().catch(() => {});
+setInterval(() => loadList().catch(() => {}), 30000);
+</script>
+</body>
+</html>

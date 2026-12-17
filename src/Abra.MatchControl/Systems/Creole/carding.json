@@ -1,0 +1,69 @@
+{
+  "system": "Creole",
+  "robots": [
+    "Creole"
+  ],
+  "cards": [
+    "Creole"
+  ],
+  "nearest": {
+    "Creole": [
+      "GIB-BBO",
+      "21GF"
+    ]
+  },
+  "leads": {
+    "suit": {
+      "fromAK": "king",
+      "touchingHonours": null,
+      "length": null,
+      "secondFromNothing": null,
+      "fromDoubleton": "low",
+      "fromThreeSmall": "top",
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "king",
+      "touchingHonours": "rusinow",
+      "length": "fourthBestFromHonours",
+      "secondFromNothing": true,
+      "fromDoubleton": "low",
+      "fromThreeSmall": "top",
+      "fromFourSmall": "second",
+      "fromFiveSmall": "second",
+      "fromHxx": "second"
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": null,
+      "notrump": "none"
+    },
+    "onDeclarersLead": {
+      "suit": null,
+      "notrump": null
+    },
+    "discards": {
+      "suit": null,
+      "notrump": null
+    },
+    "attitude": null,
+    "count": null,
+    "residualCount": null,
+    "countInTrumps": null,
+    "trumpSignal": null,
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": null,
+    "suitPreferenceOnAceLead": null,
+    "suitPreferenceWhenGivingRuff": null
+  },
+  "reads": {
+    "honourLeads": null,
+    "lengthLeads": null,
+    "attitude": null,
+    "count": null
+  }
+}

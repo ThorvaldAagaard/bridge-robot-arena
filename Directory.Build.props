@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>1.0.0</Version>
+    <Product>ABRA - Aagaard's Bridge Robot Arena</Product>
+    <Authors>Thorvald Aagaard</Authors>
+    <Copyright>Copyright (c) 2026 Thorvald Aagaard</Copyright>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

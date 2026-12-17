@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+.env
+data/*/*
+!data/*/.gitkeep
+TestResults/
+seatmatch_*
+__pycache__/
