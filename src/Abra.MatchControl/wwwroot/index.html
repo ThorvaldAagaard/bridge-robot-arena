@@ -18,7 +18,7 @@
 <main>
   <div class="stack">
     <section>
-      <div class="tabs"><button type="button" id="tabMatch" class="on">One match</button><button type="button" id="tabRr">Round robin</button></div>
+      <div class="tabs"><button type="button" id="tabMatch" class="on">One match</button><button type="button" id="tabRr">Round robin</button><button type="button" id="tabPlayed">Show a played match</button></div>
       <form id="rrForm" hidden>
         <label>Robots (every pair plays one match; the one listed first is home)</label>
         <div class="field" id="rrEngines"></div>
@@ -54,6 +54,22 @@
         <div style="margin-top:12px"><button class="primary" type="submit" id="rrSubmit">Queue the round robin</button></div>
         <div id="rrMsg" class="msg"></div>
       </form>
+      <form id="playedForm" hidden>
+        <div class="note">Puts a match that has been played already on the live page, call by call and card by card. No robot plays. The page says RECORDED.</div>
+        <label for="playedFile">The match: a PBN file, or a BBO file (.lin)</label>
+        <input id="playedFile" name="file" type="file" accept=".pbn,.lin,.txt">
+        <label for="playedLink">or a match from <a href="https://www.bridgebase.com/vugraph_archives/vugraph_archives.php" target="_blank" rel="noopener">BBO's Vugraph archive</a></label>
+        <input id="playedLink" name="link" maxlength="300" placeholder="the link under View or Download, or the match's number">
+        <label for="playedTitle">Title on the live page</label>
+        <input id="playedTitle" name="title" maxlength="120" placeholder="as the file says">
+        <label for="playedPace">Pace (ms between calls and cards)</label>
+        <input id="playedPace" name="pace" type="number" min="0" max="10000" value="2000">
+        <div class="note">When the file says how long a call or card took, that time is used instead of the pace. ABRA's own files do. BBO's do not.</div>
+        <div class="check"><input type="checkbox" id="playedIndependent" name="independentRooms"><label for="playedIndependent" style="margin:0;color:var(--text);font-size:14px">Each table at its own pace</label></div>
+        <div class="note">Off: both tables show the same board, and the next one starts when both have finished.</div>
+        <div style="margin-top:12px"><button class="primary" type="submit" id="playedSubmit">Add match to queue</button></div>
+        <div id="playedMsg" class="msg"></div>
+      </form>
       <form id="form">
         <div class="row">
           <div><label for="home">Home (N/S in the Open room)</label><select id="home" name="home"></select></div>
@@ -63,6 +79,7 @@
           <div><label for="homeCard">Home plays</label><select id="homeCard" name="homeCard"></select></div>
           <div><label for="awayCard">Away plays</label><select id="awayCard" name="awayCard"></select></div>
         </div>
+        <div class="note">Is your robot missing? <a href="engines.html">Add it under Robots</a> first.</div>
         <div id="engineNote" class="note"></div>
         <div id="cardMap" class="cardmap" hidden></div>
         <div id="check" class="msg note"></div>
@@ -116,7 +133,7 @@
         <div class="check" id="ignoreHoursRow" hidden><input type="checkbox" id="ignoreHours" name="ignoreHours"><label for="ignoreHours" id="ignoreHoursLabel" style="margin:0;color:var(--text);font-size:14px">Play also outside the robots' opening hours</label></div>
         <div class="check"><input type="checkbox" id="mailOwners" name="mailOwners"><label for="mailOwners" id="mailOwnersLabel" style="margin:0;color:var(--text);font-size:14px">Mail the owners the result</label></div>
         <div class="note">Untick "both rooms" for a robot that answers one request at a time. "Own pace": a table goes on to its next board without waiting for the slower one, so the live page's two tables may show different boards (ticked by itself when the pace is 0).</div>
-        <div style="margin-top:12px"><button class="primary" type="submit" id="submit">Add to queue</button></div>
+        <div style="margin-top:12px"><button class="primary" type="submit" id="submit">Add match to queue</button></div>
         <div id="formMsg" class="msg"></div>
       </form>
     </section>
@@ -253,7 +270,7 @@ async function loadSharing() {
   $('shareError').textContent = sharing.error ? `Sharing matches: ${sharing.error}` : '';
 }
 function shareButton(j) {
-  if (j.state !== 'Finished' || !(j.played > 0)) return '';
+  if (j.state !== 'Finished' || !(j.played > 0) || j.recorded) return '';
   const sent = sharing.matches[j.id];
   if (sent && !sent.refused) return `<button class="act" disabled title="${esc(sharing.to || 'It')} has this match">Shared ✓</button> `;
   return `<button class="act" data-act="share" data-id="${j.id}" title="${sent ? 'Not taken: ' + esc(sent.refused) : 'Let others study this match: the boards, auctions and play, without addresses and logs'}">Share this match</button> `;
@@ -453,10 +470,26 @@ async function submit(ev) {
 }
 
 // ---- Round robin ----
-function showTab(rr) {
-  $('rrForm').hidden = !rr; $('form').hidden = rr;
-  $('tabRr').classList.toggle('on', rr); $('tabMatch').classList.toggle('on', !rr);
-  if (rr) rrPlan();
+function showTab(tab) {
+  for (const [button, form] of [['tabMatch', 'form'], ['tabRr', 'rrForm'], ['tabPlayed', 'playedForm']]) {
+    $(form).hidden = button !== tab;
+    $(button).classList.toggle('on', button === tab);
+  }
+  if (tab === 'tabRr') rrPlan();
+}
+async function showPlayed(ev) {
+  ev.preventDefault();
+  if (!$('playedFile').files.length && !$('playedLink').value.trim()) { $('playedMsg').innerHTML = '<span class="bad">Choose a file, or paste a link from BBO.</span>'; return; }
+  $('playedSubmit').disabled = true; $('playedMsg').textContent = '';
+  try {
+    const job = await api('/api/played-matches', { method: 'POST', body: new FormData($('playedForm')) });
+    $('playedMsg').innerHTML = `<span class="ok">Queued: ${esc(job.home)} v ${esc(job.away)}, ${job.boards} boards.</span>`
+      + job.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('');
+    $('playedFile').value = ''; $('playedLink').value = '';
+    select(job.id);
+    await loadJobs();
+  } catch (e) { $('playedMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  finally { $('playedSubmit').disabled = false; }
 }
 // The ticked engines as entries: "Engine", or "Engine=Card" when it plays a card other than its default.
 function rrField() {
@@ -611,7 +644,7 @@ function controls(j) {
   if ((j.state === 'Cancelled' || j.state === 'Interrupted' || j.state === 'Failed') && j.startedUtc && !j.closed)
     return `<button class="act resume" data-act="continue" data-id="${j.id}" title="Carry on from the last finished board (the finished boards are kept)">▶ Continue</button>`
       // Off the stream it plays beside the streamed match instead of queueing behind it.
-      + (j.stream ? ` <button class="act" data-act="continue-quiet" data-id="${j.id}" title="Carry on without streaming it: it plays beside the match on the live page instead of waiting for it">▶ Continue off stream</button>` : '')
+      + (j.stream && !j.recorded ? ` <button class="act" data-act="continue-quiet" data-id="${j.id}" title="Carry on without streaming it: it plays beside the match on the live page instead of waiting for it">▶ Continue off stream</button>` : '')
       + ` <button class="act stop" data-act="close" data-id="${j.id}" title="Retire this match: it can no longer be continued (its files are kept)">✕ Close</button>`;
   // A finished match with void boards replays just those (a knockout match gets no result until it has).
   // A completed match is filed in the live host's past matches under its job id (MatchRunner.FilePastAsync,
@@ -675,7 +708,7 @@ async function loadJobs() {
     // A seed ABRA made up (60 characters) is only for who wants it: under the mouse.
     const boards = j.seed && j.seed.length > 40 && !j.pbnName ? `<span title="Seed ${esc(j.seed)}">${j.boards}</span>` : `${j.boards} ${dealsOf(j)}`;
     const actions = controls(j);
-    const state = j.state + (j.technical ? ' (paused: technical problem)' : j.paused ? ' (paused)' : '') + (j.closed ? ' · closed' : '') + (j.archived ? ' · archived' : '')
+    const state = j.state + (j.technical ? ' (paused: technical problem)' : j.paused ? ' (paused)' : '') + (j.closed ? ' · closed' : '') + (j.archived ? ' · archived' : '') + (j.recorded ? ' · from a file' : '')
       + (j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · parallel'
          : !j.stream && (j.state === 'Running' || j.state === 'Queued') ? ' · off stream' : '')
       + (j.onAir ? ' · on the live page' : j.streamFallback && !j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · on air when idle' : '');
@@ -745,10 +778,10 @@ It can no longer be continued. Its files stay downloadable. There is no undo -- 
     const j = jobs.find(x => x.id === id);
     if (!j) return;
     const boards = j.pbnName ? `${j.boards} boards of ${j.pbnName}${j.start > 1 ? ` from board ${j.start}` : ''}` : j.seed ? `${j.boards} boards of seed ${j.seed}${j.session ? `, set ${j.session}` : ''} (dealt again)` : `deals #${j.first}-${j.first + j.boards - 1}`;
-    if (!confirm(`Replay ${j.home} v ${j.away}?\n\nA new match plays the same ${boards} with the same settings, titled "${j.home} v ${j.away} (rerun)". This match and its result are kept.`)) return;
+    if (!confirm(j.recorded ? `Show ${j.home} v ${j.away} again on the live page?` : `Replay ${j.home} v ${j.away}?\n\nA new match plays the same ${boards} with the same settings, titled "${j.home} v ${j.away} (rerun)". This match and its result are kept.`)) return;
     // On air when idle (MatchJob.StreamFallback): it starts now off the stream and takes the live page whenever no
     // streamed match is playing -- instead of waiting for the streamed lane, or never being shown.
-    const onAir = confirm(`Show the rerun on the live page?\n\nOK: it starts now, off the stream, and is put on the live page whenever no streamed match is playing (and taken off when one starts).\n\nCancel: like the original, it ${j.stream && !j.parallel ? 'is streamed: it waits for the match on the live page to end' : 'plays off the stream and is never shown'}.`);
+    const onAir = !j.recorded && confirm(`Show the rerun on the live page?\n\nOK: it starts now, off the stream, and is put on the live page whenever no streamed match is playing (and taken off when one starts).\n\nCancel: like the original, it ${j.stream && !j.parallel ? 'is streamed: it waits for the match on the live page to end' : 'plays off the stream and is never shown'}.`);
     try { const n = await api(`/api/matches/${id}/replay${onAir ? '?onAir=1' : ''}`, { method: 'POST' }); if (n && n.id) select(n.id); } catch (e) { alert(e.message); }
     await loadJobs();
     return;
@@ -1044,8 +1077,8 @@ $('liveMsgForm').addEventListener('submit', ev => { ev.preventDefault(); setLive
 $('liveMsgClear').addEventListener('click', () => { $('liveMsg').value = ''; setLiveMessage(''); });
 $('srcGen').addEventListener('change', onSource);
 $('srcPbn').addEventListener('change', onSource);
-$('tabMatch').addEventListener('click', () => showTab(false));
-$('tabRr').addEventListener('click', () => showTab(true));
+for (const tab of ['tabMatch', 'tabRr', 'tabPlayed']) $(tab).addEventListener('click', () => showTab(tab));
+$('playedForm').addEventListener('submit', showPlayed);
 $('rrForm').addEventListener('submit', rrSubmit);
 $('rrSrcGen').addEventListener('change', rrSource);
 $('rrSrcPbn').addEventListener('change', rrSource);

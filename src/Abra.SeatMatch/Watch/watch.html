@@ -810,7 +810,7 @@ function handHtml(cards, seat, room) {
 function partnerOf(s) { return { N: "S", S: "N", E: "W", W: "E" }[s]; }
 
 function clockText(room) {
-  if (!room.toAct || !state || ended(state)) return "";
+  if (!room.toAct || !state || state.untimed || ended(state)) return "";
   const ms = (state.now - room.toActSince) + (Date.now() - receivedAt);
   return `${Math.max(0, ms / 1000).toFixed(0)}s`;
 }
@@ -1134,7 +1134,7 @@ function teamClockText(ms, roomBoards, mode, limitMs) {
 function setTeamClock(id, ms, s, mode) {
   const el = document.getElementById(id);
   const over = !!s.timePerBoardMs && !!s.roomBoards && ms / s.roomBoards > s.timePerBoardMs;
-  const text = teamClockText(ms, s.roomBoards, mode, s.timePerBoardMs);
+  const text = s.untimed ? "" : teamClockText(ms, s.roomBoards, mode, s.timePerBoardMs);
   el.textContent = over && text ? text.replace("⏱", "⚠ ⏱") : text;
   el.classList.toggle("over", over);
   el.title = s.timePerBoardMs ? `Thinking time over both rooms; the time control is ${Math.round(s.timePerBoardMs / 1000)} s a board per side (sent to the robots, not enforced)` : "";
@@ -1146,7 +1146,7 @@ function setTeamClock(id, ms, s, mode) {
 // or behind the session's pace (more than the limit a board over the boards started in this room).
 function roomClocksHtml(name, room) {
   const s = state, c = s.clocks && s.clocks[name];
-  if (!c || !c.boards || hostMode(s) === "idle") return "";
+  if (!c || !c.boards || s.untimed || hostMode(s) === "idle") return "";
   const lim = s.timePerBoardMs || 0;
   // The session: the whole match once a resumed run carried the earlier clocks in, else this run's boards.
   const sessionLim = lim * Math.max(1, (s.boardsTotal || 0) - (s.clocksCarried ? 0 : (s.carriedBoards || 0)));
@@ -1852,7 +1852,8 @@ function render() {
 
   const anyRoom = s.rooms.Open || s.rooms.Closed;
   // boardsTotal is the whole match: the headline reads "Board 30 of 128".
-  const of = s.boardsTotal ? ` of ${s.boardsTotal}` : "";
+  // A match from a file keeps its own board numbers: "Board 42 (2 of 8)".
+  const of = !s.boardsTotal ? "" : s.recorded ? ` (${Math.min(s.boardsTotal, (s.rows || []).length + (Object.values(s.rooms).some(r => r && r.phase !== "done") ? 1 : 0)) || 1} of ${s.boardsTotal})` : ` of ${s.boardsTotal}`;
   setHtml(document.getElementById("boardLine"), mode === "idle"
     ? `<span class="status-finished">NO MATCH LIVE</span>`
     : mode === "interrupted" && !s.finished
@@ -1870,7 +1871,9 @@ function render() {
   const title = mode === "idle" ? (s.event && s.event.title) : s.title;
   // A phone shows the deal line only: the event title wrapped the scoreboard into a tall column.
   const phone = document.body.classList.contains("mobile");
-  document.getElementById("subLine").textContent = [phone && deal ? "" : title, deal].filter(Boolean).join(" · ");
+  // Nobody should take a match from a file for one being played now.
+  const recorded = s.recorded && mode !== "idle" ? "RECORDED" : "";
+  document.getElementById("subLine").textContent = [recorded, phone && deal ? "" : title, deal].filter(Boolean).join(" · ");
 
   const main = document.getElementById("rooms");
   main.className = (s.duplicate ? "" : "single") + (roomsApart(s) ? " apart" : "");

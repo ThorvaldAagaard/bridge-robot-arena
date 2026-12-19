@@ -202,7 +202,7 @@ They run on ordinary PCs and servers (`amd64`) and on ARM computers such as newe
 2. In Match Control, open **Robots** and write the robot's address. The page shows the steps for each way too.
 3. Press **Ask the robot**. ABRA asks for its name and system, and lets it bid and lead once. If something is wrong, you
    are told what.
-4. Press **Add to the list**. The robot can play at once.
+4. Press **Add to the list**, right below the answer. Only then can you choose the robot for a match.
 
 ABRA knows most of [the robots](docs/Robots.md) by what they call themselves. It then tells each of them which system its opponent plays, in
 the words that robot understands, and needs no settings from you. A robot it does not know is told the systems it says it can read.
@@ -244,6 +244,22 @@ A program can create the matches and read the results: [docs/MatchApi.md](docs/M
 
 A **round robin** is the one kind ABRA makes itself: tick the robots, and every pair plays one match. Its page shows the table with
 all results, what is playing now, and any match that needs your help.
+
+### Show a match that has been played
+
+Under **Show a played match** you put a finished match on the live page, call by call and card by card. No robot plays, and the
+page says RECORDED, so nobody takes it for a match being played now. You can use:
+
+- **A PBN file** with both tables, such as the one ABRA makes of every match.
+- **A match from BBO Vugraph.** Find it in [BBO's Vugraph archive](https://www.bridgebase.com/vugraph_archives/vugraph_archives.php)
+  and paste the link under View or Download. A saved `.lin` file will do too.
+
+When the file says how long each call and card took, as ABRA's own files do, those times are used. Otherwise the pace decides, 2
+seconds unless you choose another, and you can change it while the match is shown. BBO's files have no times.
+
+It must be a team match: pairs events have one table only. A board that only one table has a result for is left out, and ABRA says
+which. Such a match cannot be shared with another arena, and if your live page is open to everyone, it is up to you whether the
+match may be shown there.
 
 ### Who can open what
 
@@ -355,7 +371,8 @@ Then play eight boards between them:
 dotnet run --project src/Abra.SeatMatch -- --boards 8 --no-audit --home-kind seatapi --home http://127.0.0.1:9001 --home-name "Robot A" --home-system SAYC --away-kind seatapi --away http://127.0.0.1:9002 --away-name "Robot B" --away-system SAYC
 ```
 
-You get the scoresheet on the screen and a PBN file with every board.
+You get the scoresheet on the screen and a PBN file with every board. The boards are new each time. To play the same ones again, add
+`--first` and the number that is shown at the start.
 
 ## What comes next
 

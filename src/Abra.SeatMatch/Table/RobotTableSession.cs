@@ -506,7 +506,11 @@ namespace Abra.SeatMatch
         TimeSpan Elapsed,
         IReadOnlyList<string> Log,
         /// <summary>The card, on a Play decision. Null for a call.</summary>
-        PbnCard? Card = null);
+        PbnCard? Card = null)
+    {
+        /// <summary>Nobody knows how long it took: a match shown from a file without times (MatchReplay).</summary>
+        public bool Untimed { get; init; }
+    }
 
     public sealed record RobotTrick(
         int Number,

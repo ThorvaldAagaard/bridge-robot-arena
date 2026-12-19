@@ -120,7 +120,7 @@ namespace Abra.SeatMatch
             {
                 string? board = Tag(record, "Board");
                 string? room = Tag(record, "Room");
-                if (Tag(record, "Event") != "Abra.SeatMatch" || board == null || room == null)
+                if ((boards != null && Tag(record, "Event") != "Abra.SeatMatch") || board == null || room == null)
                     throw new InvalidOperationException(
                         $"--resume: {path} was not written by Abra.SeatMatch (a record without its [Event], [Board] or [Room] tag). "
                         + "Only a SeatMatch PBN carries the rooms a resume needs.");

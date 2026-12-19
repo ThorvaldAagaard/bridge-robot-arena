@@ -79,6 +79,7 @@ namespace Abra.MatchControl
         private (SharedMatch.Match? Match, string? Why) Prepare(MatchJob job)
         {
             if (job.State != MatchState.Finished || job.Played is not > 0) return (null, "Only a finished match can be shared.");
+            if (job.Recorded) return (null, "The match was played elsewhere and shown from a file: it is not yours to give away.");
             if (_pbn(job) is not { } path || !File.Exists(path)) return (null, "The match's PBN file is missing.");
             try { return SharedMatch.From(PbnBoardNumbers.Renumber(File.ReadAllText(path))); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (null, ex.Message); }
@@ -185,7 +186,7 @@ namespace Abra.MatchControl
         /// And not while another match has the same boards to play, or somebody could see the cards first.
         /// </summary>
         internal static bool Due(MatchJob job, List<MatchJob> all)
-            => job.State == MatchState.Finished && job.Played > 0 && job.PbnName == null
+            => job.State == MatchState.Finished && job.Played > 0 && job.PbnName == null && !job.Recorded
                && !all.Any(o => o.Id != job.Id && o.State is MatchState.Queued or MatchState.Running && SameBoards(job, o));
 
         private static bool SameBoards(MatchJob a, MatchJob b)

@@ -65,6 +65,20 @@ Everything here is optional.
 BridgeRez places a match by its round and its teams. Give every match a round, and a team the same name every time. The carry-over
 is not sent as a separate figure to BridgeRez.
 
+## Show a match that has been played
+
+`POST /api/played-matches` puts a finished team match on the live page, without any robot. Send the fields as a form:
+
+| Field | What it is |
+|---|---|
+| `file` | A PBN file, or a BBO file (`.lin`), with both tables |
+| `link` | Or a match in BBO's Vugraph archive: its link, or its number |
+| `title` | The title on the live page. Without it: what the file says |
+| `pace` | Milliseconds between calls and cards that have no time in the file. Without it: 2000 |
+| `independentRooms` | `true`: each table goes on without waiting for the other |
+
+The answer is a match like any other, with `recorded` true. `warnings` says which boards were left out, and why.
+
 ## Change your mind
 
 `POST /api/matches/{id}/move` with `to` changes where a match plays that has not begun: `live` (on the live page), `parallel` (beside the

@@ -73,32 +73,30 @@
       <button id="askGo" class="primary">Ask the robot</button>
     </form>
     <div id="askResult"></div>
-    <form id="addForm" class="ask" hidden>
+    <form id="addForm" class="ask last-step" hidden>
+      <div class="full"><h3 id="addTitle"></h3><p>It is not on the list yet, so you cannot choose it for a match. Look at the name, and press the button.</p></div>
       <div><label for="addName">Name</label><input id="addName" maxlength="40" required></div>
       <div id="addSystemBox"><label for="addSystem">System it plays</label><input id="addSystem" list="systems" maxlength="40" required></div>
       <div id="addCards" hidden><label>Systems it plays</label><div class="cards"></div><div class="note">You choose one for each match; the first is used when you do not.</div></div>
       <div><label for="addClosed" id="addClosedLabel">Address for the Closed room</label><input id="addClosed" autocomplete="off"></div>
-      <button id="addGo" class="primary">Add to the list</button>
+      <div class="full"><button id="addGo" class="primary">Add to the list</button></div>
     </form>
     <datalist id="systems"><option>SAYC<option>21GF<option>ACOL<option>SEF<option>PRECISION<option>POLISH<option>GIB-BBO</datalist>
   </section>
   <section>
     <h2>The robots on the list <button class="small" id="probe" type="button" title="Ask every robot whether it answers">Check</button></h2>
-    <div class="host-res" id="hostRes"></div>
+    <div class="note" id="statsError"></div>
     <div class="note" id="dockerRes"></div>
     <div id="updated" role="status"></div>
     <div class="engine-cards" id="engineRows"></div>
     <div class="note" id="removed"></div>
     <div class="note" id="engineFile"></div>
-    <div class="note" id="updateNote" hidden>Update image starts the robot's morning image job on every container host now: it pulls the
-      author's newest image, tests it and re-creates the containers. While a match plays the robot,
-      it asks for Force first.</div>
   </section>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
-let engines = [], imageUpdates = null, mailOn = false;
+let engines = [], mailOn = false;
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function when(iso) { if (!iso) return ''; const d = new Date(iso); return d.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }); }
@@ -122,8 +120,7 @@ async function loadConfig() {
 async function loadEngines() {
   // Alphabetical, whatever the order in engines.json.
   engines = (await api('/api/engines')).sort((x, y) => x.name.localeCompare(y.name, 'en', { sensitivity: 'base' }));
-  // One card per engine: name and hours, the build it reports, its servers, and (for the robots that follow their
-  // author's image) each host's last update. A click on a URL opens /api/engines/{name}/info, which fetches the engine's
+  // One card per engine: name and hours, the build it reports, and its servers. A click on a URL opens /api/engines/{name}/info, which fetches the engine's
   // own GET / from Match Control (the compose stack's names do not resolve in the browser; a robot's bearer token
   // stays there). The link itself is the robot's address, so that "Copy link" gives what "Add a robot" needs.
   // Check fills the status span beside it.
@@ -145,10 +142,8 @@ async function loadEngines() {
       <div class="srv"><span class="room">at once</span>${e.matchesAtOnce ? `${e.matchesAtOnce} match${e.matchesAtOnce === 1 ? '' : 'es'}` : 'any number of matches'} <button class="small" type="button" data-atonce="${esc(e.name)}" title="How many matches may use ${esc(e.name)} at the same time">Change…</button></div>
       <div class="srv"><span class="room">owner</span>${e.owner ? esc(e.owner) : e.ownerMailed ? '' : 'not written'}${e.ownerMailed ? `${e.owner ? ' · ' : ''}has an e-mail address` : ''}${e.ownerMailed && !mailOn ? ' <span class="warn" title="ABRA cannot send mail yet. The guide Send mail tells how.">mail is off</span>' : ''} <button class="small" type="button" data-owner="${esc(e.name)}" title="Who runs ${esc(e.name)}, and the e-mail address for results and problems">Change…</button></div>
       <div class="servers">${server(e, e.url, e.closedUrl ? 'open' : 'address', 'o')}${server(e, e.closedUrl, 'closed', 'c')}${server(e, e.backupUrl, 'backup', 'b')}</div>
-      <div class="note res" id="r-${esc(e.name)}"></div>
       <div class="note docker" id="d-${esc(e.name)}"></div>
       <div class="note times" id="t-${esc(e.name)}"></div>
-      <div class="note upd" id="u-${esc(e.name)}"></div>
       ${e.note ? `<div class="note about" title="${esc(e.note)}">${esc(e.note)}</div>` : ''}
     </article>`).join('');
 }
@@ -178,39 +173,13 @@ async function probe() {
   } finally { $('probe').disabled = false; }
 }
 
-// Resources and response times (GET /api/engines/stats, EngineStats.cs): each engine's containers with memory
-// use / limit and CPU cap as the hosts' agents report them every minute, and its response times over the last
-// week's finished matches. Above the cards, each host's Docker VM and what the containers' limits add up to.
 const gb = mib => mib == null ? '?' : (mib / 1024).toFixed(mib < 10240 ? 1 : 0) + ' GB';
 const ms = v => v == null ? '–' : v < 1000 ? Math.round(v) + ' ms' : (v / 1000).toFixed(1) + ' s';
+// Each robot's response times over the last week's finished matches (GET /api/engines/stats, EngineStats.cs).
 async function loadStats() {
   const s = await api('/api/engines/stats');
-  $('hostRes').innerHTML = s.hosts.map(h => {
-    const vm = h.vm;
-    const used = vm ? vm.memUsedMiB / vm.memTotalMiB : 0;
-    const cls = used >= 0.9 ? 'bad' : used >= 0.8 ? 'warn' : 'ok';
-    const over = vm && h.limitSumMiB > vm.memTotalMiB;
-    return `<div class="note"><b>${esc(h.host)}</b> Docker VM `
-      + (vm ? `<span class="${cls}">${gb(vm.memUsedMiB)} of ${gb(vm.memTotalMiB)} in use</span>, swap ${gb(vm.swapUsedMiB)} of ${gb(vm.swapTotalMiB)}${vm.cpus ? `, ${vm.cpus} CPUs` : ''}` : 'not reported')
-      + ` · ${h.containers} containers, Linux limits add up to <span class="${over ? 'warn' : ''}" title="${over ? 'More than the VM has: the limits stop one container, not all of them together' : ''}">${gb(h.limitSumMiB)}</span>`
-      + (h.unlimited.length ? ` · <span class="bad" title="${esc(h.unlimited.join(', '))}">no memory limit: ${esc(h.unlimited.join(', '))}</span>` : '')
-      + ` · reported ${when(h.reportedUtc)}</div>`;
-  }).join('');
   for (const e of s.engines) {
-    const r = $(`r-${e.name}`), t = $(`t-${e.name}`);
-    if (r) {
-      // One line per container: what it uses of its limit, red near the limit or without one, and its CPU cap.
-      r.innerHTML = e.containers.length
-        ? e.containers.map(c => {
-            const near = c.memLimitMiB && c.memUsedMiB / c.memLimitMiB >= 0.85;
-            const mem = c.memLimitMiB
-              ? `<span class="${near ? 'bad' : ''}">${gb(c.memUsedMiB)} of ${gb(c.memLimitMiB)}</span>`
-              : `${gb(c.memUsedMiB)} <span class="bad">no limit</span>`;
-            return `<div><span class="room">${esc(c.room)}</span>${esc(c.name)}${c.engine === 'windows' ? ' (Windows)' : ''} · memory ${mem}`
-              + ` · CPU ${c.cpus ? `cap ${c.cpus}` : '<span class="warn">no cap</span>'}${c.cpuPercent != null ? `, now ${Math.round(c.cpuPercent)}%` : ''}</div>`;
-          }).join('') + `<div class="load">needs about ${e.load} cores per seat while it plays</div>`
-        : (e.load > 0 && s.hosts.length ? `<div class="load">needs about ${e.load} cores per seat while it plays · no container reported</div>` : '');
-    }
+    const t = $(`t-${e.name}`);
     if (t) {
       const x = e.times;
       // Seconds per board: its thinking time per room per board, the figure the time control (120 s) is set in.
@@ -239,54 +208,6 @@ async function loadDocker() {
   }
 }
 
-// The robots that follow their author's image (ImageUpdates.cs): each host's last update and build, as its agent
-// (image-update-agent.ps1) reports them, an Update button, and the state of an update under way.
-async function loadImageUpdates() {
-  imageUpdates = await api('/api/image-updates');
-  $('updateNote').hidden = !(imageUpdates?.hosts || []).length;
-  const ago = iso => { if (!iso) return ''; const m = (Date.now() - new Date(iso)) / 60000; return m < 2 ? 'now' : m < 120 ? Math.round(m) + ' min ago' : when(iso); };
-  for (const e of engines) {
-    const cell = document.getElementById(`u-${e.name}`);
-    const robot = imageUpdates.robotOf[e.name];
-    if (!cell || !robot || !imageUpdates.hosts.some(h => h.robots.some(x => x.robot === robot))) continue;
-    const lines = imageUpdates.hosts.map(h => ({ h, r: h.robots.find(x => x.robot === robot) })).filter(x => x.r).map(({ h, r }) => {
-      const stale = Date.now() - new Date(h.reportedUtc) > 10 * 60000;
-      const run = r.state === 'Running' ? ' <span class="warn">updating…</span>' : '';
-      const daily = r.daily ? ` <span class="warn" title="${esc(r.daily)}">daily</span>` : '';
-      const tip = [r.version, r.lastLine, `job last ran ${when(r.lastRunUtc)} (exit ${r.lastResult ?? '?'})`, `reported ${ago(h.reportedUtc)}`].filter(Boolean).join('\n');
-      // No update in its log: the job has never had to replace the container (it was created on the newest image).
-      // Its last run then says how current that is: exit 0 = it found nothing newer.
-      const updated = r.updatedUtc ? esc(when(r.updatedUtc))
-        : r.lastResult === 0 && r.lastRunUtc ? `newest image, never updated by the job (checked ${esc(when(r.lastRunUtc))})`
-        : '–';
-      return `<div title="${esc(tip)}"${stale ? ' class="bad"' : ''}>${esc(h.host)} ${updated}${r.version ? ` · ${esc(r.version)}` : ''}${run}${daily}${stale ? ' (agent silent)' : ''}</div>`;
-    });
-    const open = imageUpdates.requests.filter(q => q.robot === robot && ['Pending', 'Offered', 'Started'].includes(q.state));
-    const last = imageUpdates.requests.find(q => q.robot === robot);
-    const state = open.length
-      ? `<div class="warn">${open.map(q => `${esc(q.host)} ${q.state === 'Started' ? 'running' : 'asked'}${q.force ? ' (force)' : ''}`).join(', ')}</div>`
-      : last && Date.now() - new Date(last.requestedUtc) < 6 * 3600000
-        ? imageUpdates.requests.filter(q => q.robot === robot && q.requestedUtc === last.requestedUtc)
-            .map(q => `<div class="${q.state === 'Done' ? 'ok' : 'bad'}" title="${esc(q.message)}">${esc(q.host)} ${q.state === 'Done' ? 'done' : 'failed'} ${esc(when(q.endedUtc))}</div>`).join('')
-        : '';
-    cell.innerHTML = '<span class="room">updated</span>' + lines.join('') + state
-      + `<button class="primary small" type="button" data-update="${esc(robot)}"${open.length || !lines.length ? ' disabled' : ''} title="Pull ${esc(robot)}'s newest image on every host now and re-create its containers (the morning job, started now)">Update image</button>`;
-  }
-}
-
-async function updateImage(robot, force) {
-  const r = await fetch(`/api/image-updates/${encodeURIComponent(robot)}`, { method: 'POST', body: new URLSearchParams(force ? { force: 'on' } : {}) });
-  if (r.ok) return loadImageUpdates();
-  let j = {};
-  try { j = await r.json(); } catch { }
-  if (j.needsForce && !force) {
-    if (confirm(`Update ${robot} now?\n\nNot without Force: ${j.error}\n\nForce re-creates the containers anyway: a match playing ${robot} loses its board in play, and a part-played daily changes build mid-day.`))
-      return updateImage(robot, true);
-    return;
-  }
-  alert(j.error || r.statusText);
-}
-
 // The engines deleted here (engines.edits.json), each with Restore.
 async function loadRemoved() {
   const names = await api('/api/engines/removed');
@@ -295,14 +216,13 @@ async function loadRemoved() {
     : '';
 }
 
-// After an edit: the list again, with Check's answers and the update lines filled in anew.
+// After an edit: the list again, with Check's answers filled in anew.
 async function reload() {
   await loadEngines();
   loadDocker().catch(() => {});
   loadStats().catch(() => {});
   await loadRemoved().catch(() => {});
   probe().catch(() => {});
-  loadImageUpdates().catch(() => {});
 }
 
 // Update: which systems does the robot play now?
@@ -384,7 +304,9 @@ async function askRobot(ev) {
     const next = r.needsClosedUrl ? new URL(r.url) : null;
     if (next) next.port = String(Number(next.port || 80) + 1);
     $('addClosed').value = next ? next.href.replace(/\/$/, '') : '';
+    $('addTitle').textContent = `One step left: add ${r.name || 'the robot'} to the list`;
     $('addForm').hidden = false;
+    $('addForm').scrollIntoView({ block: 'nearest' });
     $(!r.name ? 'addName' : lists ? 'addGo' : 'addSystem').focus();
   } catch (e) { $('askResult').innerHTML = `<div class="msg bad">${esc(e.message)}</div>`; }
   finally { $('askGo').disabled = false; }
@@ -424,8 +346,7 @@ $('engineRows').addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
   const fail = e => alert(e.message);
-  if (b.dataset.update) { b.disabled = true; updateImage(b.dataset.update, false).catch(fail).finally(() => loadImageUpdates().catch(() => {})); }
-  else if (b.dataset.ask) { b.disabled = true; askAgain(b.dataset.ask).finally(() => b.disabled = false); }
+  if (b.dataset.ask) { b.disabled = true; askAgain(b.dataset.ask).finally(() => b.disabled = false); }
   else if (b.dataset.atonce) editAtOnce(b.dataset.atonce).catch(fail);
   else if (b.dataset.owner) editOwner(b.dataset.owner).catch(fail);
   else if (b.dataset.backup) editBackup(b.dataset.backup);
@@ -446,9 +367,7 @@ $('removed').addEventListener('click', ev => {
   try { await loadConfig(); await loadEngines(); } catch (e) { $('engineFile').innerHTML = `<span class="bad">${esc(e.message)}</span>`; return; }
   loadRemoved().catch(() => {});
   probe().catch(() => {});
-  await loadImageUpdates().catch(() => {});
-  setInterval(() => loadImageUpdates().catch(() => {}), 15000);
-  loadStats().catch(e => { $('hostRes').innerHTML = `<span class="bad">${esc(e.message)}</span>`; });
+  loadStats().catch(e => { $('statsError').innerHTML = `<span class="bad">${esc(e.message)}</span>`; });
   setInterval(() => loadStats().catch(() => {}), 60000);
   // Twice: the registries are only being asked the first time.
   loadDocker().then(() => setTimeout(() => loadDocker().catch(() => {}), 8000)).catch(() => {});

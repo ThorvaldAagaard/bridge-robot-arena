@@ -189,6 +189,15 @@ namespace Abra.MatchControl
         /// <summary>Deleted from the live page's past matches, so it has no page there to link to.</summary>
         public bool PastDeleted { get; set; }
 
+        /// <summary>
+        /// Played before, somewhere else, and shown on the live page from its file (PlayedMatches.cs). No robot plays, so
+        /// <see cref="Home"/> and <see cref="Away"/> are team names that may happen to be a robot's.
+        /// </summary>
+        public bool Recorded { get; set; }
+        /// <summary>The robots this match uses: none when it is shown from a file.</summary>
+        [JsonIgnore]
+        public IEnumerable<string> Robots => Recorded ? Array.Empty<string>() : new[] { Home, Away };
+
         /// <summary>The round robin this match belongs to; null for a single match.</summary>
         public string? EventId { get; set; }
         public int Round { get; set; }
@@ -1088,13 +1097,17 @@ namespace Abra.MatchControl
                 Seed = src.PbnName == null ? src.Seed : null,
                 Session = src.PbnName == null ? src.Session : null,
                 PbnName = src.PbnName,
-                Title = $"{src.Home} v {src.Away} (rerun)",
+                // A match from a file is shown again, as it was.
+                Recorded = src.Recorded,
+                CarryHome = src.Recorded ? src.CarryHome : 0,
+                CarryAway = src.Recorded ? src.CarryAway : 0,
+                Title = src.Recorded ? src.Title : $"{src.Home} v {src.Away} (rerun)",
                 Pace = src.Pace,
                 ParallelRooms = src.ParallelRooms,
                 IndependentRooms = src.IndependentRooms,
                 TimePerBoard = src.TimePerBoard,
-                Stream = !onAir && (stream ?? (src.Stream && !src.Parallel)),
-                StreamFallback = onAir,
+                Stream = src.Recorded || (!onAir && (stream ?? (src.Stream && !src.Parallel))),
+                StreamFallback = onAir && !src.Recorded,
                 MailOwners = src.MailOwners,
                 LiveDd = src.LiveDd,
                 IgnoreHours = src.IgnoreHours,
@@ -1392,7 +1405,7 @@ namespace Abra.MatchControl
         internal static string? ClosedEngines(MatchJob job, IReadOnlyList<EngineDef> engines, DateTime utc)
         {
             if (job.IgnoreHours) return null;
-            var closed = new[] { job.Home, job.Away }.Distinct(StringComparer.OrdinalIgnoreCase)
+            var closed = job.Robots.Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(n => engines.FirstOrDefault(e => e.Name.Equals(n, StringComparison.OrdinalIgnoreCase)))
                 .Where(e => e?.OpeningHours != null && !e.IsOpen(utc))
                 .Select(e => $"{e!.Name} {e.OpeningHours!.Describe(utc)}")
@@ -1407,7 +1420,7 @@ namespace Abra.MatchControl
         /// </summary>
         internal static string? DownEngines(MatchJob job, Func<string, string?> problem)
         {
-            var down = new[] { job.Home, job.Away }.Distinct(StringComparer.OrdinalIgnoreCase)
+            var down = job.Robots.Distinct(StringComparer.OrdinalIgnoreCase)
                 .Select(n => (Name: n, Problem: problem(n)))
                 .Where(x => x.Problem != null)
                 .Select(x => $"{x.Name} is down: {x.Problem}")
@@ -1429,8 +1442,8 @@ namespace Abra.MatchControl
             HashSet<string> wanted, busy;
             lock (_gate)
             {
-                wanted = new(_jobs.Where(j => j.State == MatchState.Queued).SelectMany(j => new[] { j.Home, j.Away }), StringComparer.OrdinalIgnoreCase);
-                busy = new(playing.SelectMany(j => new[] { j.Home, j.Away }), StringComparer.OrdinalIgnoreCase);
+                wanted = new(_jobs.Where(j => j.State == MatchState.Queued).SelectMany(j => j.Robots), StringComparer.OrdinalIgnoreCase);
+                busy = new(playing.SelectMany(j => j.Robots), StringComparer.OrdinalIgnoreCase);
             }
             var due = engines.Where(e => wanted.Contains(e.Name) && !busy.Contains(e.Name)).ToList();
             if (due.Count == 0) return;
@@ -1694,12 +1707,11 @@ namespace Abra.MatchControl
         internal static bool EnginesFree(MatchJob job, IEnumerable<MatchJob> active, IReadOnlyList<EngineDef> engines)
         {
             var running = active.ToList();
-            foreach (var name in new[] { job.Home, job.Away }.Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var name in job.Robots.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var engine = engines.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                 if (engine == null || engine.MatchLimit == 0) continue;
-                int inUse = running.Count(j => j.Home.Equals(name, StringComparison.OrdinalIgnoreCase)
-                                            || j.Away.Equals(name, StringComparison.OrdinalIgnoreCase));
+                int inUse = running.Count(j => j.Robots.Contains(name, StringComparer.OrdinalIgnoreCase));
                 if (inUse >= engine.MatchLimit) return false;
             }
             return true;
@@ -1710,7 +1722,7 @@ namespace Abra.MatchControl
         /// sides counts twice). An engine missing from the catalog counts 0 -- RunAsync fails it anyway.
         /// </summary>
         internal static double MatchLoad(MatchJob job, IReadOnlyList<EngineDef> engines)
-            => new[] { job.Home, job.Away }.Sum(name =>
+            => job.Robots.Sum(name =>
                 engines.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.CpuLoad ?? 0);
 
         /// <summary>
@@ -1770,7 +1782,7 @@ namespace Abra.MatchControl
                     || j.Played is not int played || played < 4) continue;
                 double rate = (e - s).TotalMinutes / played;
                 if (rate <= 0) continue;
-                foreach (var name in new[] { j.Home, j.Away }.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var name in j.Robots.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     if (!seen.TryGetValue(name, out var list)) seen[name] = list = new List<double>();
                     list.Add(rate);
@@ -1900,13 +1912,23 @@ namespace Abra.MatchControl
 
         private async Task RunAsync(MatchJob job, CancellationToken stoppingToken)
         {
+            string dir = FolderOf(job);
+            // A continued run writes a new file: --out may not be the PBN --resume reads, and the earlier
+            // file stays as it was until the new one holds the whole match.
+            string outName = job.Continued == 0 ? FirstPbnName(job) : $"{Path.GetFileNameWithoutExtension(FirstPbnName(job))}-cont{job.Continued}.pbn";
+            string outFile = Path.Combine(dir, outName);
+            if (job.Recorded)
+            {
+                await using var shown = new StreamWriter(LogOf(job), append: true, Encoding.UTF8) { AutoFlush = true };
+                await RunSeatMatchAsync(job, dir, outName, outFile, await RecordedArgumentsAsync(job, dir, outFile, shown).ConfigureAwait(false), shown, null, null, null, stoppingToken).ConfigureAwait(false);
+                return;
+            }
             var engines = EngineCatalog.Load(_options.DataDir);
             var home = (engines.FirstOrDefault(e => e.Name.Equals(job.Home, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException($"'{job.Home}' is no longer on the list of robots.")).For(job);
             var away = (engines.FirstOrDefault(e => e.Name.Equals(job.Away, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException($"'{job.Away}' is no longer on the list of robots.")).For(job);
 
-            string dir = FolderOf(job);
             await using var log = new StreamWriter(LogOf(job), append: true, Encoding.UTF8) { AutoFlush = true };
 
             // Which card each team reads the other with -- the first thing to check when a result looks wrong.
@@ -1919,11 +1941,6 @@ namespace Abra.MatchControl
             // update while the closing hours paused it (06:00-06:30) shows as a second build.
             await log.WriteLineAsync("Robot versions at start: " + await RecordVersionsAsync(job, home, away, stoppingToken).ConfigureAwait(false)).ConfigureAwait(false);
 
-            // A continued run writes a new file: --out may not be the PBN --resume reads, and the earlier
-            // file stays as it was until the new one holds the whole match.
-            string first = FirstPbnName(job);
-            string outName = job.Continued == 0 ? first : $"{Path.GetFileNameWithoutExtension(first)}-cont{job.Continued}.pbn";
-            string outFile = Path.Combine(dir, outName);
             var args = new List<string>();
             string boardsPbn = job.BoardsFile != null ? Path.Combine(_options.DataDir, job.BoardsFile) : Path.Combine(dir, "boards.pbn");
             if (job.PbnName != null || job.Seed != null) args.AddRange(new[] { "--pbn", boardsPbn, "--start", job.Start.ToString() });
@@ -1974,7 +1991,34 @@ namespace Abra.MatchControl
             var bridgerez = await BridgerezArgumentsAsync(job, args, log, stoppingToken).ConfigureAwait(false);
             args.AddRange(TeamArguments.For("home", home, away, job.HomeCard, job.AwayCard, _cards.ReadsOf(home)));
             args.AddRange(TeamArguments.For("away", away, home, job.AwayCard, job.HomeCard, _cards.ReadsOf(away)));
+            await RunSeatMatchAsync(job, dir, outName, outFile, args, log, home, away, bridgerez, stoppingToken).ConfigureAwait(false);
+        }
 
+        /// <summary>SeatMatch's arguments for a match that is shown from its file (<see cref="MatchJob.Recorded"/>).</summary>
+        private async Task<List<string>> RecordedArgumentsAsync(MatchJob job, string dir, string outFile, StreamWriter log)
+        {
+            if (string.IsNullOrEmpty(_options.PublishUrl)) throw new InvalidOperationException("There is no live page to show the match on (LIVEHOST_PUBLISH_URL).");
+            string pace = job.Pace.ToString(System.Globalization.CultureInfo.InvariantCulture), paceFile = Path.Combine(dir, "pace");
+            await File.WriteAllTextAsync(paceFile, pace).ConfigureAwait(false);
+            var args = new List<string>
+            {
+                "--replay", Path.Combine(dir, "boards.pbn"), "--out", outFile, "--publish", _options.PublishUrl, "--watch-title", job.Title, "--match-id", job.Id,
+                "--watch-pace", pace, "--pace-file", paceFile, "--pause-file", Path.Combine(dir, "pause"),
+            };
+            args.AddRange(CarryOverArguments(job));
+            if (job.IndependentRooms) args.Add("--independent-rooms");
+            if (job.ResumeFrom != null)
+            {
+                await log.WriteLineAsync($"===== Continued ({job.Continued}) at {DateTime.Now:yyyy-MM-dd HH:mm:ss}: carrying on from {job.ResumeFrom} =====").ConfigureAwait(false);
+                args.AddRange(new[] { "--resume", Path.Combine(dir, job.ResumeFrom) });
+            }
+            return args;
+        }
+
+        /// <summary>Runs SeatMatch for the match and follows it to its end. <paramref name="home"/>, <paramref name="away"/>: null when no robots play.</summary>
+        private async Task RunSeatMatchAsync(MatchJob job, string dir, string outName, string outFile, List<string> args, StreamWriter log,
+                                             EngineDef? home, EngineDef? away, BridgerezLink? bridgerez, CancellationToken stoppingToken)
+        {
             var psi = new ProcessStartInfo("dotnet")
             {
                 WorkingDirectory = dir,
@@ -2017,7 +2061,7 @@ namespace Abra.MatchControl
                         if (job.Live is { } before && live.Played > before.Played) job.TechnicalStreak = 0;
                         job.Live = live;
                     }
-                if (ParseTechnicalPause(e.Data) is { } failed)
+                if (home != null && away != null && ParseTechnicalPause(e.Data) is { } failed)
                     OnTechnicalPause(job, failed.Board, failed.Reason, new[] { home, away });
             };
             process.OutputDataReceived += onLine;
@@ -2063,7 +2107,7 @@ namespace Abra.MatchControl
                 _wake.Release();
                 return;
             }
-            await log.WriteLineAsync("Robot versions at end: " + await RecordVersionsAsync(job, home, away, stoppingToken).ConfigureAwait(false)).ConfigureAwait(false);
+            if (home != null && away != null) await log.WriteLineAsync("Robot versions at end: " + await RecordVersionsAsync(job, home, away, stoppingToken).ConfigureAwait(false)).ConfigureAwait(false);
 
             lock (_gate)
             {

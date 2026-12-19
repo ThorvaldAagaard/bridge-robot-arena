@@ -71,7 +71,8 @@ namespace Abra.MatchControl
             DateTime? at;
             lock (_gate)
             {
-                var next = NextOnStream(_jobs, OnStream, j => Blocked(j, engines, utc) != null, EngineRates(_jobs), utc);
+                var next = NextOnStream(_jobs, OnStream, j => _pickedUp.Contains(j.Id) || Blocked(j, engines, utc) != null,   // picked up: it is starting now, not next
+                                        EngineRates(_jobs), utc);
                 title = next is { } n ? (string.IsNullOrWhiteSpace(n.Job.Title) ? $"{n.Job.Home} v {n.Job.Away}" : n.Job.Title) : null;
                 at = next?.AtUtc;
             }

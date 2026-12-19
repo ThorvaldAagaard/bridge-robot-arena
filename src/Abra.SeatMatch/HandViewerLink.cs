@@ -67,6 +67,10 @@ namespace Abra.SeatMatch
                 if (decision.Phase == RobotDecisionPhase.Play && decision.Card is PbnCard card)
                     sb.Append("pc|").Append(card.ToString()).Append('|');
 
+            // A claim: the viewer needs declarer's tricks.
+            if (!result.Table.IsPassedOut && result.Table.Decisions.Count(d => d.Phase == RobotDecisionPhase.Play) < 52)
+                sb.Append("mc|").Append(result.Table.Tricks).Append('|');
+
             return Base + Uri.EscapeDataString(sb.ToString());
         }
 

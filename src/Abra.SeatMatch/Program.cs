@@ -34,6 +34,7 @@ namespace Abra.SeatMatch
             CliArgs.Validate(args, KnownFlags, FlagsTakingValue, maxPositionals: 0);
             if (args.Contains("--write-boards")) return WriteBoardsOnly(args);
             if (args.Contains("--past-state")) return PastStateOnly(args);
+            if (args.Contains("--replay")) return await MatchReplay.RunAsync(args);
             var opts = ParseArgs(args);
             CarryOver = (opts.CarryHome, opts.CarryAway);
 
@@ -618,7 +619,7 @@ namespace Abra.SeatMatch
         private static string RunEventName(string stamp) => $"{EventName} {stamp}";
 
         /// <summary>The live page's clocks over a PBN's scored boards (MatchWatchServer.ClockFile): <c>&lt;pbn&gt;.clocks.json</c>.</summary>
-        private static string ClockFileFor(string pbnPath) => pbnPath + ".clocks.json";
+        internal static string ClockFileFor(string pbnPath) => pbnPath + ".clocks.json";
 
         /// <summary>
         /// The service-log collector for this run: <c>--service-logs</c>, else a folder named after
@@ -673,6 +674,8 @@ namespace Abra.SeatMatch
                     ? $"one field table ({options.Away.Name} {entrant switch { PbnPlayer.N => "North", PbnPlayer.E => "East", PbnPlayer.S => "South", _ => "West" }}, {options.Home.Name} in the other three seats)"
                     : options.Duplicate ? (options.ParallelRooms ? (options.IndependentRooms && !askAboutVoids ? "two rooms in parallel, each at its own pace" : "two rooms in parallel") : "two rooms") : "one room")
                 + $" -> {outPath}");
+            if (boards[0].DealNumber is int deal && int.TryParse(boards[0].Number, out int number))
+                Console.WriteLine($"  Dealt by ABRA from number {deal - number + 1}. To play the same boards again: --first {deal - number + 1}");
             if (options.SideTimePerBoard is TimeSpan perSide)
                 Console.WriteLine(options.EntrantSeat != null
                     ? $"  Time control {perSide.TotalSeconds / 2:0}s a board for {options.Away.Name} (half of {perSide.TotalSeconds:0}s per side -- its partner is {options.Home.Name}), {perSide.TotalSeconds / 2 * boards.Count / 60:0.#} min in all; sent to the robot, not enforced"
@@ -960,7 +963,7 @@ namespace Abra.SeatMatch
         private static int WriteBoardsOnly(string[] args)
         {
             string? file = null;
-            int first = 1, count = 0;
+            int first = 0, count = 0;
             for (int i = 0; i < args.Length; i++)
             {
                 switch (args[i])
@@ -972,6 +975,7 @@ namespace Abra.SeatMatch
             }
             if (file == null) CliArgs.Fail("--write-boards needs a file.");
             if (count == 0) CliArgs.Fail("--write-boards needs --boards.");
+            if (first == 0) first = RandomFirst();
 
             var sb = new StringBuilder();
             sb.AppendLine("% PBN 2.1");
@@ -1138,6 +1142,15 @@ namespace Abra.SeatMatch
             sb.Append("[Vulnerable \"").Append(game.Vulnerable.ToPbnString()).AppendLine("\"]");
             sb.Append("[Deal \"").Append(game.Deal!.ToPbnDealString()).AppendLine("\"]");
 
+            AppendResultAndPlay(sb, room, homeImps, includeNotes: !opts.NoExplanations);
+        }
+
+        /// <summary>The rest of a record, from the result to the times: what does not depend on who played.</summary>
+        internal static void AppendResultAndPlay(StringBuilder sb, RoomResult room, int? homeImps, bool includeNotes)
+        {
+            var game = room.Game;
+            var table = room.Table;
+
             // Result tags first, as PbnFormatter and the Robot Table page write them: the auction
             // is then followed directly by its [Note] tags, which is where SimplePbnParser links
             // each note to the "=n=" annotation on its call.
@@ -1163,10 +1176,14 @@ namespace Abra.SeatMatch
             // that was announced and then thrown away is one nobody can review afterwards. They
             // go out as PBN notes, which every reader of the file links back onto the calls --
             // not as ';' comments after the record, which no parser attaches to anything.
-            sb.Append("[Auction \"").Append(game.Dealer).AppendLine("\"]");
-            RobotTablePbn.AppendAuctionWithNotes(sb, table, includeNotes: !opts.NoExplanations);
+            // None: a match shown from a file that has only the result of this table (MatchReplay).
+            if (table.Calls.Count > 0)
+            {
+                sb.Append("[Auction \"").Append(game.Dealer).AppendLine("\"]");
+                RobotTablePbn.AppendAuctionWithNotes(sb, table, includeNotes);
+            }
 
-            if (!table.IsPassedOut)
+            if (!table.IsPassedOut && table.PlayedTricks.Count > 0)
             {
                 // PBN [Play] rows are in SEAT-COLUMN order starting at the tag's player, not in
                 // play order -- a trick led by East on a "[Play \"N\"]" board writes its cards
@@ -1673,6 +1690,23 @@ namespace Abra.SeatMatch
             return GeneratedBoards(opts.First, opts.BoardCount);
         }
 
+        /// <summary>A random deal to start from, with room for the longest match after it.</summary>
+        internal static int RandomFirst() => System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue - 100_000);
+
+        /// <summary>The first deal of a match SeatMatch dealt itself, from its PBN (<see cref="AppendDealNumber"/>); null when it does not say.</summary>
+        internal static int? FirstDealOf(string pbnPath)
+        {
+            if (!File.Exists(pbnPath)) return null;   // --resume says so itself
+            int board = 0;
+            foreach (string line in File.ReadLines(pbnPath))
+            {
+                if (line.StartsWith("[Board \"", StringComparison.Ordinal)) _ = int.TryParse(line[8..].TrimEnd(']', '"'), NumberStyles.None, CultureInfo.InvariantCulture, out board);
+                else if (board > 0 && line.StartsWith("% BoardNumber ", StringComparison.Ordinal)
+                         && int.TryParse(line[14..], NumberStyles.None, CultureInfo.InvariantCulture, out int deal) && deal >= board) return deal - board + 1;
+            }
+            return null;
+        }
+
         /// <summary>
         /// Deals <paramref name="first"/>.. of the deterministic generator, numbered 1, 2, ... in the match, with
         /// the dealer and vulnerability of THAT number -- board 1 is North's, nobody vulnerable, as at a club. The
@@ -1808,7 +1842,7 @@ namespace Abra.SeatMatch
         private static string Imps(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
         /// <summary><c>--carry-over 12.5:0</c> -- home first, as every score here is. Halves are usual.</summary>
-        private static (decimal Home, decimal Away) ParseCarryOver(string value)
+        internal static (decimal Home, decimal Away) ParseCarryOver(string value)
         {
             string[] parts = value.Split(':');
             if (parts.Length == 2
@@ -1836,7 +1870,7 @@ namespace Abra.SeatMatch
 
             "--single-room", "--parallel-rooms", "--independent-rooms", "--entrant-seat", "--archive", "--no-explanations", "--timeout", "--time-per-board",
             "--stop-on-error", "--pause-file", "--no-pause-key", "--no-replay-prompt", "--pause-on-failure", "--resume", 
-            "--write-boards", "--past-state", "--match-id",
+            "--write-boards", "--past-state", "--replay", "--match-id",
             "--service-logs", "--no-service-logs", "--no-package", "--no-audit", "--auditor", "--report-dir", "--report-label", "--report-live",
 
             "--home-engine-config", "--away-engine-config", "--home-engine-pair", "--away-engine-pair",
@@ -1852,7 +1886,7 @@ namespace Abra.SeatMatch
             "--home-closed", "--away-closed", "--home-play", "--away-play", "--home-token-env", "--away-token-env",
 
             "--timeout", "--time-per-board", "--pause-file", "--service-logs", "--entrant-seat", "--resume",
-            "--write-boards", "--past-state", "--match-id", "--auditor", "--report-dir", "--report-label",
+            "--write-boards", "--past-state", "--replay", "--match-id", "--auditor", "--report-dir", "--report-label",
 
             "--home-engine-config", "--away-engine-config", "--home-engine-pair", "--away-engine-pair",
             "--watch", "--watch-pace", "--pace-file", "--on-air-file", "--publish", "--watch-title", "--watch-link", "--watch-link-text", "--watch-board-from", "--carry-over",
@@ -2094,6 +2128,10 @@ namespace Abra.SeatMatch
                 CliArgs.Fail("--start selects a board of a --pbn file; use --first for the generated board number.");
             if (o.PbnPath != null && args.Contains("--first"))
                 CliArgs.Fail("--first is the generated board number and means nothing with --pbn; use --start.");
+            // Without --first: other boards every time, or everybody who tries ABRA would play the same ones. A match that is
+            // carried on keeps its own.
+            if (o.PbnPath == null && !args.Contains("--first"))
+                o.First = o.ResumePath == null ? RandomFirst() : FirstDealOf(o.ResumePath) ?? 1;
 
             // The system a team plays defaults by its KIND, not by which side it sits on. A fixed
             // "Brill" home / "Lia" away was harmless while /bid ignored the pair; now that a Brill
@@ -2283,8 +2321,9 @@ Table's own RobotTableSession, so a board played here is the board that page pla
 
 Boards
   --boards N          how many boards to play (default 8)
-  --first N           first GENERATED board number (default 1); the same N always gives the
-                      same deal
+  --first N           first GENERATED deal; the same N always gives the same deals. Default: a
+                      random one, which is printed, so the same boards can be played again. With
+                      --resume: the deals of the match that is carried on
   --pbn <file>        take the boards from a PBN file instead of the generator
   --start N           1-based first board of that file (default 1)
 
@@ -2388,6 +2427,9 @@ Running
   --tournament TEXT   write the tag [Tournament] on every record
   --round TEXT        write the PBN [Round] tag on every record (a tournament's round)
   --stage TEXT        write the PBN [Stage] tag on every record (round_robin, semifinal, ...)
+  --replay FILE       show a match that has been played, from a PBN or a BBO Vugraph (LIN) file, instead of
+                      playing one: with --publish or --watch, --out, --watch-pace, --independent-rooms.
+                      Times in the file are kept; calls and cards without one follow the pace
   --watch-title TEXT  with --watch or --publish: a line over the match on the page, e.g.
                       'Robot Round Robin - Match 3 of 10'
   --watch-link URL    with --watch or --publish: a page about the match's event, linked from the
@@ -2435,7 +2477,7 @@ Running
                       new PBN holding the whole match (--out must differ) and reports one result.
                       Not with --results-json
   --write-boards <file>  with --first/--boards: write the generated deals as a PBN (no auction,
-                      no play; board n = deal n, as a played match numbers it) and stop -- plays
+                      no play; board 1 = deal N, numbered as a played match) and stop -- plays
                       nothing. Abra.MatchControl publishes a tournament round's deals with it
   --past-state <pbn>  with --out <json> [--watch-title T] [--match-id ID]: write the final state the
                       live page would have been sent for this finished match PBN (every complete

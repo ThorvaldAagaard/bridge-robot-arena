@@ -4,67 +4,22 @@ using System.Text.Json;
 namespace Abra.MatchControl
 {
     /// <summary>
-    /// What the Engines page's cards show beside the servers (GET /api/engines/stats):
-    /// <list type="bullet">
-    /// <item><b>Resources.</b> The containers each engine runs in, with their memory limit and use and their CPU
-    /// cap, as the hosts' agents report them every minute (image-update-agent.ps1, <see
-    /// cref="HostImageReport.Containers"/>). An engine is matched to its containers by its URLs. An author's own
-    /// server has none.</item> <item><b>Response times.</b> Every match SeatMatch finishes writes
-    /// <c>*_timing.json</c> in its folder: per server (transport URL) the bids and cards it was asked for and
-    /// the time it took (DecisionTimes.cs). Those of the matches that ended in the last <see cref="Days"/> days
-    /// are added up per engine.</item>
-    /// </list>
+    /// The response times on the Robots page's cards (GET /api/engines/stats). Every match SeatMatch finishes writes
+    /// <c>*_timing.json</c> in its folder: per server (transport URL) the bids and cards it was asked for and the time it
+    /// took (DecisionTimes.cs). Those of the matches that ended in the last <see cref="Days"/> days are added up per robot.
     /// </summary>
     public static class EngineStats
     {
         /// <summary>The response-time window.</summary>
         public const int Days = 7;
-        /// <summary>The host the compose stack (and Match Control) runs on: a URL host with no dot is a container there.</summary>
-        public static readonly string ComposeHost = Environment.GetEnvironmentVariable("COMPOSE_HOST_LABEL") is { Length: > 0 } h ? h : "local";
 
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
         private sealed record TimingEntry(string? Name, string? Transport, int BidCount, double BidTimeMs, int PlayCount, double PlayTimeMs);
         /// <summary>A timing file's entries, by path and write time: a finished match's files never change.</summary>
         private static readonly ConcurrentDictionary<string, (DateTime Written, List<TimingEntry> Entries)> TimingCache = new();
 
-        public sealed record ContainerUse(string Room, string Host, string Name, string? Engine, long? MemUsedMiB, long? MemLimitMiB, double? Cpus, double? CpuPercent);
         public sealed record Times(int Matches, int Boards, int Bids, double? BidMs, int Cards, double? CardMs, double? SecondsPerBoard, double? SlowestCardMs, string? SlowestMatch);
-        public sealed record EngineRow(string Name, double Load, List<ContainerUse> Containers, Times? Times);
-        public sealed record HostRow(string Host, DateTime ReportedUtc, DockerVm? Vm, int Containers, long LimitSumMiB, List<string> Unlimited);
-
-        /// <summary>The host label the agents use for a URL host: "192.168.1.20" -> ".20"; no dot -> the compose host.</summary>
-        public static string? HostLabel(string urlHost)
-        {
-            if (!urlHost.Contains('.')) return ComposeHost;
-            return EngineDef.IsPrivate(urlHost) ? urlHost[urlHost.LastIndexOf('.')..] : null;
-        }
-
-        /// <summary>The engine's containers among the hosts' reports, one per room URL that resolves to one.</summary>
-        public static List<ContainerUse> ContainersOf(EngineDef e, IReadOnlyList<HostImageReport> hosts)
-        {
-            var list = new List<ContainerUse>();
-            foreach (var (room, url) in new[] { ("open", e.Url), ("closed", e.ClosedUrl), ("backup", e.BackupUrl) })
-            {
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) continue;
-                string? label = HostLabel(u.Host);
-                var host = label == null ? null : hosts.FirstOrDefault(h => h.Host.Equals(label, StringComparison.OrdinalIgnoreCase));
-                if (host?.Containers == null) continue;
-                var c = !u.Host.Contains('.')
-                    ? host.Containers.FirstOrDefault(x => x.Name.Equals(u.Host, StringComparison.OrdinalIgnoreCase))
-                    : host.Containers.FirstOrDefault(x => x.Ports.Contains(u.Port));
-                if (c == null || list.Any(x => x.Host == host.Host && x.Name == c.Name)) continue;
-                list.Add(new ContainerUse(room, host.Host, c.Name, c.Engine, c.MemUsedMiB, c.MemLimitMiB, c.Cpus, c.CpuPercent));
-            }
-            return list;
-        }
-
-        /// <summary>Each host: its VM, how many containers, what their memory limits add up to, and which have none.</summary>
-        public static List<HostRow> Hosts(IReadOnlyList<HostImageReport> hosts) => hosts
-            .Where(h => h.Containers != null)
-            .Select(h => new HostRow(h.Host, h.ReportedUtc, h.Vm, h.Containers!.Count,
-                h.Containers.Where(c => c.Engine != "windows").Sum(c => c.MemLimitMiB ?? 0),
-                h.Containers.Where(c => c.MemLimitMiB is null or 0).Select(c => c.Name).OrderBy(n => n).ToList()))
-            .ToList();
+        public sealed record EngineRow(string Name, Times? Times);
 
         /// <summary>
         /// The engines' response times over the matches that ended in the last <see cref="Days"/> days. A timing entry
@@ -81,7 +36,7 @@ namespace Abra.MatchControl
                 string dir = folderOf(job);
                 if (!Directory.Exists(dir)) continue;
                 var entries = Directory.EnumerateFiles(dir, "*_timing.json").SelectMany(ReadTiming).ToList();
-                foreach (var side in new[] { job.Home, job.Away }.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var side in job.Robots.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     if (!byName.TryGetValue(side, out var e)) continue;
                     var urls = new[] { e.Url, e.ClosedUrl, e.BackupUrl }.Where(u => !string.IsNullOrEmpty(u)).Select(u => u!.TrimEnd('/')).ToList();

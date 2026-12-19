@@ -35,7 +35,7 @@ An arrow shows who asks whom. A robot never contacts ABRA, and ABRA never starts
 | Folder in `src` | What it does |
 |---|---|
 | `Abra.MatchControl` | The organiser's page and the [Match API](MatchApi.md). It keeps the list of robots and matches, decides when a match can begin, and starts it |
-| `Abra.SeatMatch` | Plays one match: deals, asks the robots, checks that each call and card is legal, and counts the IMPs. It also runs alone from the command line |
+| `Abra.SeatMatch` | Plays one match: deals, asks the robots, checks that each call and card is legal, and counts the IMPs. It can also show a match that has been played, from its file (`--replay`). It also runs alone from the command line |
 | `Abra.LiveHost` | The public page: the match being played, past matches and tournaments. It can only show what it is sent |
 | `Cadabra` | Reads a finished match and explains where the IMPs were won and lost. It knows nothing of the rest of ABRA |
 | `Abra.TmSeatApi` | Runs on the robot's computer, not in ABRA. It starts a Table Manager robot and answers ABRA for it. [How to use it](Robots.md) |

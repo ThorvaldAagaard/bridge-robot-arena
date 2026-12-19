@@ -145,5 +145,15 @@ namespace Abra.MatchControl
     public sealed record LocalContainer(string Name, string? Service, bool Compose, string Image, List<string> Digests, DateTime? ImageMadeUtc,
                                         List<int> Ports, long? MemUsedMiB, long? MemLimitMiB, double? Cpus, double? CpuPercent);
 
+    /// <summary>The computer ABRA runs on: memory in use (total - available), swap, CPUs.</summary>
+    public sealed class DockerVm
+    {
+        public long MemUsedMiB { get; set; }
+        public long MemTotalMiB { get; set; }
+        public long SwapUsedMiB { get; set; }
+        public long SwapTotalMiB { get; set; }
+        public int? Cpus { get; set; }
+    }
+
     public sealed record DockerSnapshot(List<LocalContainer> Containers, DockerVm? Machine);
 }

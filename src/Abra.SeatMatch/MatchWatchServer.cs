@@ -342,6 +342,17 @@ namespace Abra.SeatMatch
             }
         }
 
+        /// <summary>The match was played before and is shown from its file; without times there are no clocks to show.</summary>
+        public void SetRecorded(bool timed)
+        {
+            lock (_gate)
+            {
+                _state.Recorded = true;
+                _state.Untimed = timed ? null : true;
+                Publish();
+            }
+        }
+
         public void SetPaused(bool paused)
         {
             lock (_gate)
@@ -445,7 +456,7 @@ namespace Abra.SeatMatch
                         // rule's debug handle naming a hand from an unrelated deal -- read on a public
                         // page as the bidder's cards. Stripped as for an opponent (ExplanationProvenance).
                         Explanation = ExplanationProvenance.StripForSending(d.Explanation) is { Length: > 0 } shown ? shown : null,
-                        Ms = (int)d.Elapsed.TotalMilliseconds,
+                        Ms = d.Untimed ? null : (int)d.Elapsed.TotalMilliseconds,
                     });
                     view.ToAct = d.Seat.GetNextPlayer().ToString();
                     // The final pass hands the turn to the OPENING LEADER, not to the seat after the
@@ -478,7 +489,7 @@ namespace Abra.SeatMatch
                     if (view.Trick.Count == 0) view.TrickLeader = d.Seat.ToString();
                     string card = d.Card?.ToString() ?? d.Value;
                     // The card's thinking time goes with it, so the page can show it while the card is on the table.
-                    int cardMs = (int)d.Elapsed.TotalMilliseconds;
+                    int? cardMs = d.Untimed ? null : (int)d.Elapsed.TotalMilliseconds;
                     view.Trick.Add(new PlayedCardView { Seat = d.Seat.ToString(), Card = card, Ms = cardMs });
                     view.Played.Add(new PlayedCardView { Seat = d.Seat.ToString(), Card = card, Ms = cardMs });
                     if (view.Hands.TryGetValue(d.Seat.ToString(), out var hand)) hand.Remove(card);
@@ -505,7 +516,8 @@ namespace Abra.SeatMatch
             }
             // A minimum gap between two decisions in the room, not a wait on top of each: the time since the
             // previous one was shown (the engine's thinking, the round trip) already counts towards it.
-            PaceWait(1, Environment.TickCount64 - tracker.ShownAt);
+            // A recorded time is shown as it was, also when it is shorter than the pace.
+            if (_state.Recorded != true || d.Untimed) PaceWait(1, Environment.TickCount64 - tracker.ShownAt);
             tracker.ShownAt = Environment.TickCount64;
         }
 
@@ -849,6 +861,9 @@ namespace Abra.SeatMatch
             public int BoardsDone { get; set; }
             public int CarriedBoards { get; set; }
             public bool Duplicate { get; set; }
+            /// <summary>Played before, and shown from its file (SetRecorded); Untimed: the file has no times.</summary>
+            public bool? Recorded { get; set; }
+            public bool? Untimed { get; set; }
             public int HomeImps { get; set; }
             public int AwayImps { get; set; }
             public int HomeScore { get; set; }
@@ -936,7 +951,7 @@ namespace Abra.SeatMatch
             public string Seat { get; set; } = "";
             public string Call { get; set; } = "";
             public string? Explanation { get; set; }
-            public int Ms { get; set; }
+            public int? Ms { get; set; }
         }
 
         private sealed class PlayedCardView

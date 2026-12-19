@@ -37,7 +37,7 @@ As an example: WBridge5 against BBA, both on your Windows computer.
 5. **Add them to ABRA.** Open http://localhost:8097, choose **Robots**, write the first address and press **Ask the robot**, then
    **Add to the list**. Do the same with the other. You only do this once for each robot. If a robot shows two addresses, write
    the Open room's first. The page has a field for the other one.
-6. **Play.** On the first page, choose the two robots and the number of boards, and press **Add to queue**.
+6. **Play.** On the first page, choose the two robots and the number of boards, and press **Add match to queue**.
 7. **Watch** at http://localhost:8099.
 
 ## Where is the setting I used?

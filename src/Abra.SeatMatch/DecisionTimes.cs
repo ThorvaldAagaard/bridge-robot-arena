@@ -42,7 +42,7 @@ namespace Abra.SeatMatch
         public static void Append(StringBuilder sb, RobotTableResult table)
         {
             var decisions = table.Decisions;
-            if (decisions == null || decisions.Count == 0) return;
+            if (decisions == null || decisions.All(d => d.Untimed)) return;
 
             sb.AppendLine($"% Times {Version} (seconds with tenths; dummy's cards are declarer's time)");
 
@@ -56,10 +56,10 @@ namespace Abra.SeatMatch
             sb.AppendLine($"% TimeUsed NS {Seconds(ns)}; EW {Seconds(ew)}");
 
             // The calls, in the order they were made: the n-th Bid decision is the n-th call.
-            var callTimes = decisions.Where(d => d.Phase == RobotDecisionPhase.Bid).Select(d => d.Elapsed).ToList();
+            var callTimes = decisions.Where(d => d.Phase == RobotDecisionPhase.Bid).ToList();
             sb.AppendLine("[AuctionTimeTable \"Time\"]");
             for (int i = 0; i < table.Calls.Count; i++)
-                sb.AppendLine(i < callTimes.Count ? Seconds(callTimes[i]) : "?");
+                sb.AppendLine(i < callTimes.Count && !callTimes[i].Untimed ? Seconds(callTimes[i].Elapsed) : "?");
 
             if (!table.IsPassedOut && table.PlayedTricks.Count > 0)
             {
@@ -67,7 +67,7 @@ namespace Abra.SeatMatch
                 // every trick under the first trick's leader.
                 var cardTimes = new Dictionary<string, TimeSpan>(StringComparer.Ordinal);
                 foreach (var d in decisions)
-                    if (d.Phase == RobotDecisionPhase.Play && d.Card is { } card)
+                    if (d.Phase == RobotDecisionPhase.Play && !d.Untimed && d.Card is { } card)
                         cardTimes[card.ToPbnString()] = d.Elapsed;
 
                 var first = table.PlayedTricks[0].Leader;

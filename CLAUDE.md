@@ -19,7 +19,7 @@ other robots' authors in code, comments, commits or documentation.
 - Try installation changes on Linux too: who owns the files in `data` only shows there.
 
 ## Release
-1. Set the version in `Directory.Build.props`, `docker-compose.yml`, `.env.example` and `src/Cadabra/README.md`, and commit.
+1. Set the version in `Directory.Build.props`, `docker-compose.yml` and `.env.example`, and commit.
 2. Tag `v1.2.3` and push **only the tag**. GitHub tests, builds the images for amd64 and arm64, publishes them on ghcr.io, and
    makes the release with the Windows download.
 3. When all images can be downloaded without signing in, push `main`. `docker-compose.yml` on `main` is what people install, so

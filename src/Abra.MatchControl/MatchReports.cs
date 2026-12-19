@@ -85,6 +85,7 @@ namespace Abra.MatchControl
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
+                if (job.Recorded) return (null, "no robot played: the match was shown from a file");
                 if (job.State != MatchState.Finished || job.Played is not > 0) return (null, "only a finished match with boards played is filed");
                 string folder = _runner.FolderOf(job);
                 string? pbn = _runner.MatchPbnPath(job);

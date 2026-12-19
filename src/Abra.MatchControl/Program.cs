@@ -80,6 +80,9 @@ builder.Services.AddSingleton<RequestMailer>();
 // A match going on the live page and its result, posted to a Discord channel (DiscordPosts.cs): DISCORD_LIVE_WEBHOOK.
 builder.Services.AddHttpClient("discord", c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddHostedService<DiscordPosts>();
+// Vugraph files from BBO (PlayedMatches.cs).
+builder.Services.AddHttpClient("bbo", c => { c.Timeout = TimeSpan.FromSeconds(30); c.DefaultRequestHeaders.UserAgent.ParseAdd("ABRA"); })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<SiteUpdates>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SiteUpdates>());
 // Every finished match filed as a BrillTM_ report zip with both teams' logs (MatchReports.cs): MATCH_REPORTS_DIR.
@@ -90,8 +93,6 @@ builder.Services.AddSingleton<MatchSharing>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchSharing>());
 // The cards each engine can be entered with, learned from its GET /.
 builder.Services.AddSingleton<EngineCards>();
-// The Engines box's Update button: the container hosts' image jobs, through their agents (ImageUpdates.cs).
-builder.Services.AddSingleton<ImageUpdates>();
 // The robots in Docker on this computer.
 builder.Services.AddSingleton<LocalDocker>();
 builder.Services.AddSingleton<RequestSync>();
@@ -325,7 +326,7 @@ app.MapDelete("/api/engines/{name}", (string name, MatchRunner runner) =>
         if (engine == null) return Results.NotFound($"{name} is not on the list of robots.");
         // A queued or playing match would lose its engine: finish or cancel it first.
         var busy = runner.Snapshot().Where(m => m.State is MatchState.Queued or MatchState.Running
-            && (m.Home.Equals(engine.Name, StringComparison.OrdinalIgnoreCase) || m.Away.Equals(engine.Name, StringComparison.OrdinalIgnoreCase))).ToList();
+            && m.Robots.Contains(engine.Name, StringComparer.OrdinalIgnoreCase)).ToList();
         if (busy.Count > 0)
             return Results.Conflict($"{engine.Name} is in {string.Join(", ", busy.Select(m => $"{m.Home} v {m.Away} ({m.State.ToString().ToLowerInvariant()})"))}: finish or cancel that first.");
         EngineEdits.Update(options.DataDir, e =>
@@ -410,23 +411,17 @@ app.MapGet("/api/engines/status", async (IHttpClientFactory factory) =>
     return Results.Ok(rows);
 });
 
-// The Update button (ImageUpdates.cs): the robots updated from their author's image, what each host's job last did,
-// and the requests. image-update-agent.ps1 on each host reports here every minute and collects its requests.
-// The Engines page's resources and response times (EngineStats.cs): each engine's containers (memory limit and use,
-// CPU cap) from the hosts' agents, its response times over the last week's finished matches, and each host's VM.
-app.MapGet("/api/engines/stats", (ImageUpdates updates, MatchRunner runner) =>
+// The Robots page's response times over the last week's finished matches (EngineStats.cs).
+app.MapGet("/api/engines/stats", (MatchRunner runner) =>
 {
     try
     {
         var engines = EngineCatalog.Load(options.DataDir);
-        var (hosts, _) = updates.Snapshot();
         var times = EngineStats.ResponseTimes(engines, runner.Snapshot(), runner.FolderOf, DateTime.UtcNow);
         return Results.Ok(new
         {
             days = EngineStats.Days,
-            hosts = EngineStats.Hosts(hosts),
-            engines = engines.Select(e => new EngineStats.EngineRow(e.Name, e.CpuLoad, EngineStats.ContainersOf(e, hosts),
-                times.TryGetValue(e.Name, out var t) ? t : null)),
+            engines = engines.Select(e => new EngineStats.EngineRow(e.Name, times.TryGetValue(e.Name, out var t) ? t : null)),
         });
     }
     catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
@@ -443,31 +438,6 @@ app.MapGet("/api/engines/docker", async (LocalDocker docker, CancellationToken c
         return Results.Ok(new { enabled = true, machine = seen.Machine, robots = robots.ToDictionary(r => r.Name, r => r.Containers) });
     }
     catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
-});
-
-app.MapGet("/api/image-updates", (ImageUpdates updates) =>
-{
-    var (hosts, requests) = updates.Snapshot();
-    return Results.Ok(new { robotOf = ImageUpdates.RobotOf, hosts, requests = requests.Take(20) });
-});
-
-app.MapPost("/api/image-updates/{robot}", async (string robot, HttpRequest request, ImageUpdates updates, MatchRunner runner) =>
-{
-    var form = request.HasFormContentType ? await request.ReadFormAsync() : null;
-    bool force = form?["force"].ToString() is "on" or "true" || request.Query["force"].ToString() is "on" or "true";
-    var (created, refused, forceHelps) = updates.Request(robot, force, runner.Snapshot(), DateTime.UtcNow);
-    if (created == null) return Results.Json(new { error = refused, needsForce = forceHelps }, statusCode: StatusCodes.Status409Conflict);
-    app.Logger.LogInformation("Image update of {Robot} asked{Force} on {Hosts}", robot, force ? " (force)" : "", string.Join(", ", created.Select(r => r.Host)));
-    return Results.Ok(created);
-});
-
-app.MapPost("/api/image-updates/agent", (HostImageReport report, ImageUpdates updates) =>
-    string.IsNullOrWhiteSpace(report.Host) ? Results.BadRequest("host is required") : Results.Ok(updates.Report(report, DateTime.UtcNow)));
-
-app.MapPost("/api/image-updates/requests/{id}/ack", async (string id, HttpRequest request, ImageUpdates updates) =>
-{
-    var ack = await request.ReadFromJsonAsync<ImageUpdateAck>() ?? new ImageUpdateAck();
-    return updates.Acknowledge(id, ack.Started, ack.Retry, ack.Message, DateTime.UtcNow) ? Results.Ok() : Results.NotFound();
 });
 
 // An engine's own GET / (systems it plays and reads, carding, ...), fetched FROM HERE: the compose
@@ -639,6 +609,35 @@ app.MapPost("/api/matches", async (HttpRequest request, MatchRunner runner, Engi
     }
     await using var file = job.PbnName != null ? pbn!.OpenReadStream() : null;
     return await Dealt(() => runner.EnqueueOnceAsync(job, file));
+}).DisableAntiforgery();
+
+// A match that has been played already goes to the live page from its file, or from BBO's Vugraph archive (PlayedMatches.cs).
+app.MapPost("/api/played-matches", async (HttpRequest request, MatchRunner runner, IHttpClientFactory factory, CancellationToken ct) =>
+{
+    if (string.IsNullOrEmpty(options.PublishUrl)) return Results.BadRequest("There is no live page to show the match on (LIVEHOST_PUBLISH_URL).");
+    var form = await request.ReadFormAsync(ct);
+    var upload = form.Files.GetFile("file");
+    string link = form["link"].ToString().Trim(), name;
+    byte[] bytes;
+    try
+    {
+        if (upload is { Length: > 0 })
+        {
+            if (upload.Length > PlayedMatches.MaxBytes) return Results.BadRequest("The file is too large.");
+            using var ms = new MemoryStream();
+            await upload.CopyToAsync(ms, ct);
+            (bytes, name) = (ms.ToArray(), Path.GetFileName(upload.FileName));
+        }
+        else if (link.Length == 0) return Results.BadRequest("Choose a file, or paste a link from BBO's Vugraph archive.");
+        else if (PlayedMatches.BboFile(link) is { } address)
+            (bytes, name) = (await PlayedMatches.FetchAsync(factory.CreateClient("bbo"), address, ct), $"BBO Vugraph {address[(address.LastIndexOf('=') + 1)..]}");
+        else return Results.BadRequest("That is not a link to a match in BBO's Vugraph archive.");
+        var match = Abra.Pbn.PlayedMatch.Read(Abra.Pbn.PlayedMatch.Decode(bytes));
+        int pace = int.TryParse(form["pace"], out int p) ? Math.Clamp(p, 0, 10000) : 2000;
+        var job = PlayedMatches.JobOf(match, name, form["title"], pace, form["independentRooms"] == "on" || form["independentRooms"] == "true");
+        return Results.Ok(await runner.EnqueueAsync(job, new MemoryStream(bytes)));
+    }
+    catch (FormatException ex) { return Results.BadRequest(ex.Message); }
 }).DisableAntiforgery();
 
 // The seed a match or round robin is dealt from: blank = a new random one (BigDeal.NewKey), else the

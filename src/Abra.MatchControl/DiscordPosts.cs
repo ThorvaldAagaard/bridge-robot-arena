@@ -106,7 +106,7 @@ namespace Abra.MatchControl
             }
             if (MatchRunner.TournamentLink(job, options.SiteUrl) is { } link) lines.Add($"[{link.Text}]({link.Url})");
 
-            string heading = (kind != Start ? "Result: " : shown ? "Live now: " : "Started: ") + Plain(title);
+            string heading = (kind != Start ? "Result: " : job.Recorded ? "On the live page now, recorded: " : shown ? "Live now: " : "Started: ") + Plain(title);
             var embed = new Dictionary<string, object>
             {
                 ["title"] = heading.Length <= 256 ? heading : heading[..255] + "…",
