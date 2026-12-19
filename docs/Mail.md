@@ -12,7 +12,8 @@ ABRA sends mail through [Resend](https://resend.com), a service on the internet.
 | Those who ask for a match on the live page, if they write their address | The match starts, ends with a result, or is stopped | Nothing more |
 | A robot's owner | The robot has stopped a match for five minutes. Also the result, when you tick **Mail the owners the result** for the match | The owner's address on the robot's card |
 
-The results come with the match as a PBN file. If ABRA posts matches on Discord, those who ask for a match are not mailed the start and the result: they see them there.
+The results come with the match as a PBN file and a link to the match among the past matches. The link uses `LIVE_PAGE_URL`, so set that to an
+address the owners can open. If ABRA posts matches on Discord, those who ask for a match are not mailed the start and the result: they see them there.
 
 ## Set it up
 

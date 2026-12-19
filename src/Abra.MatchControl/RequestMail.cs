@@ -328,6 +328,13 @@ namespace Abra.MatchControl
                 .ToList();
         }
 
+        /// <summary>
+        /// The link to a finished match in a result mail. Every finished match is filed in the past matches, streamed or not.
+        /// Empty without a live page.
+        /// </summary>
+        internal static string SeeTheMatch(MatchJob job, MatchRunnerOptions options) =>
+            !string.IsNullOrEmpty(options.PublishUrl) && options.MatchUrl(job.Id) is { } url ? $"\nSee the match, board by board:\n\n  {url}\n" : "";
+
         private async Task<(string Subject, string Text, List<object> Attachments)> ComposeOwnerAsync(MatchJob job, List<EngineDef> owned, CancellationToken ct)
         {
             string folder = _runner.FolderOf(job);
@@ -359,7 +366,7 @@ namespace Abra.MatchControl
                 }
                 if (note != null) sb.Append($"\n{engine.Name}-logs.zip: {note}\n");
             }
-            if (job.Stream) sb.Append($"\nThe match was shown live at {_options.PublicUrl ?? ""}.\n");
+            sb.Append(SeeTheMatch(job, _options));
             sb.Append("\nReply to this mail with any question.\n");
             sb.Append($"\n-- \nABRA - {AbraInfo.FullName}\n");
             return ($"Match result: {job.Home} {job.HomeImps} - {job.AwayImps} {job.Away}" + (anyLogs ? $" (logs for {names})" : ""), sb.ToString(), attachments);
@@ -545,6 +552,7 @@ namespace Abra.MatchControl
                     sb.Append(diff == 0 ? "A tie.\n\n" : $"{(diff > 0 ? job.Home : job.Away)} won by {Math.Abs(diff)} IMPs.\n\n");
                     if (job.Pbn != null) attach = Path.Combine(_runner.FolderOf(job), job.Pbn);
                     sb.Append("The attached PBN file holds every board, both rooms' auctions and play, and the scores.\n");
+                    sb.Append(SeeTheMatch(job, _options));
                     break;
                 default:
                     subject = $"Your robot match {match} was stopped";

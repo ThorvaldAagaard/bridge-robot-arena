@@ -350,6 +350,11 @@ namespace Abra.MatchControl
         public string? PublishUrl { get; init; }
         public string? PublicUrl { get; init; }
         /// <summary>
+        /// The match's own address on the live page, from its start: live while it is shown there, then among the past matches.
+        /// Null without a live page.
+        /// </summary>
+        public string? MatchUrl(string id) => string.IsNullOrWhiteSpace(PublicUrl) ? null : $"{PublicUrl.TrimEnd('/')}/past/{Uri.EscapeDataString(id)}/";
+        /// <summary>
         /// The site a streamed tournament match links to (SITE_URL). Empty = no link.
         /// </summary>
         public string? SiteUrl { get; init; }

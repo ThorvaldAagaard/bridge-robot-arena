@@ -89,12 +89,11 @@ namespace Abra.MatchControl
         {
             string home = job.TournamentHomeName ?? job.Home, away = job.TournamentAwayName ?? job.Away;
             string title = string.IsNullOrWhiteSpace(job.Title) ? $"{home} v {away}" : job.Title.Trim();
-            string? live = string.IsNullOrWhiteSpace(options.PublicUrl) ? null : options.PublicUrl.TrimEnd('/') + "/";
             var lines = new List<string>();
             // A requested match the visitor wanted off the live page: no link to a page that shows another match.
             bool shown = job.Stream || job.OnAir;
             // The match's own address, not the live page's: that shows another match when this one is paused or over.
-            string? url = live == null || (kind == Start && !shown) ? null : $"{live}past/{Uri.EscapeDataString(job.Id)}/";
+            string? url = kind == Start && !shown ? null : options.MatchUrl(job.Id);
             if (kind == Start)
             {
                 lines.Add($"**{Plain(home)}** v **{Plain(away)}**, {Boards(job.Boards - Math.Max(0, job.Start - 1))}" + (shown ? "" : ", played off the live page"));
