@@ -69,6 +69,7 @@ address in your `data` folder and does not show it on the live page.
 
 To send the result of a match, tick **Mail the owners the result** on the form for a new match, or when you accept a request. It can only be
 ticked when one of the robots has an owner with an address. The mail has the PBN file, and the robot's own logs where ABRA can read them.
+Each robot gets one mail, to all its addresses together. If the same address owns both robots, it gets one mail about both.
 
 ## Nothing arrives?
 

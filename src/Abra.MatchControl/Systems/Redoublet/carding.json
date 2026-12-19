@@ -1,0 +1,83 @@
+{
+  "system": "Redoublet",
+  "robots": [
+    "Redoublet"
+  ],
+  "cards": [
+    "Redoublet"
+  ],
+  "nearest": {
+    "Redoublet": [
+      "GIB-BBO",
+      "21GF"
+    ]
+  },
+  "source": "Redoublet's engine, cardplay/conventions.py (GIB: the GIB-BBO carding as we play it), 2026-12-17",
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": null,
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": false,
+      "fromDoubleton": null,
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "attitude",
+      "notrump": "attitude"
+    },
+    "onDeclarersLead": {
+      "suit": "count",
+      "notrump": "count"
+    },
+    "discards": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "attitude": "highEncourages",
+    "count": "highLowEven",
+    "trumpSignal": "none",
+    "suitPreferenceWhenGivingRuff": false,
+    "smithEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "fosterEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "oddEvenDiscards": {
+      "suit": false,
+      "notrump": false
+    },
+    "trumpSuitPreference": false,
+    "other": "Standard attitude on partner's lead (high encourages) and standard count when declarer leads a suit, first time the suit is played; no discard signals, no Lavinthal."
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": true,
+    "attitude": true,
+    "count": true
+  },
+  "notes": [
+    "Our engine weighs the worlds it samples by the leads and signals each side's carding predicts (cardplay/inference.py): partner's by this card, the opponents' by the carding Brill names in theirCarding.",
+    "Holdings left empty (doubletons, small cards) are not a fixed agreement in our engine: the card is chosen among double-dummy equals.",
+    "The authors' own file (2026-12-17), unchanged but for this note. Brill.RobotProbe --carding the same day, told Redoublet for system and carding: A from AK against a suit and NT, as stated. The holdings it leaves empty came out as top of a small doubleton (both strains), top of three small against NT and the lowest against a suit, top of four small (both strains), the middle card from Hxx (both strains). One length lead did not fit fourth best: the S7 from a four-card queen suit against a suit contract."
+  ]
+}

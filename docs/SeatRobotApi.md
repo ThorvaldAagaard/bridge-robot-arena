@@ -166,7 +166,8 @@ If your system is something else, give it a name of its own, for example `MyRobo
 If you list names on `GET /`, each request may carry `ourSystem`, `theirSystem`, `ourCarding` and `theirCarding`. "Our" is
 always the side that is asked. You are only sent names you have listed. Answer `400` to a name you do not know; do not guess.
 
-**A system chosen for a match is the one you play.** Your own default counts only when nobody chose.
+**A system chosen for a match is the one you play.** Your own default counts only when nobody chose. `ourCarding` then names
+the carding of your default system, if you list it under `cardings`.
 
 ### Choose your own system against each opponent
 

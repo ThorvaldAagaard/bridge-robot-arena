@@ -5,10 +5,22 @@
   ],
   "cards": [
     "GIB-BBO",
-    "CardBot-Brill"
+    "CardBot-Brill",
+    "CardBot-GIB-Team",
+    "CardBot-21GF-Team"
   ],
   "nearest": {
     "CardBot-Brill": [
+      "Brill-21GF",
+      "GIB-BBO",
+      "BEN-21GF"
+    ],
+    "CardBot-GIB-Team": [
+      "GIB-BBO",
+      "Brill-21GF",
+      "BEN-21GF"
+    ],
+    "CardBot-21GF-Team": [
       "Brill-21GF",
       "GIB-BBO",
       "BEN-21GF"
@@ -19,7 +31,7 @@
       "fromAK": "king",
       "touchingHonours": "top",
       "length": "thirdFifth",
-      "secondFromNothing": false,
+      "secondFromNothing": true,
       "fromDoubleton": "top",
       "fromThreeSmall": "middle",
       "fromFourSmall": "second",
@@ -41,7 +53,7 @@
   "signals": {
     "onPartnersLead": {
       "suit": "none",
-      "notrump": "count"
+      "notrump": "none"
     },
     "onDeclarersLead": {
       "suit": "none",
@@ -52,7 +64,7 @@
       "notrump": "none"
     },
     "attitude": null,
-    "count": "highLowEven",
+    "count": null,
     "residualCount": false,
     "countInTrumps": false,
     "trumpSignal": "none",

@@ -125,6 +125,7 @@
 
   <div class="stack">
     <section id="siteBox" hidden><div class="msg warn" id="siteError"></div></section>
+    <section id="shareBox" hidden><div class="msg warn" id="shareError"></div></section>
     <section id="liveMsgBox" hidden>
       <h2>Live page message</h2>
       <form id="liveMsgForm">
@@ -242,6 +243,29 @@ async function loadConfig() {
   if (c.publicUrl) { liveUrl = c.publicUrl; $('liveLink').href = c.publicUrl; $('liveLink').hidden = false; }
   if (!c.stream) { $('stream').checked = false; $('stream').disabled = true; }
   else { $('liveMsgBox').hidden = false; loadLiveMessage(); }
+}
+
+// Matches given to others (docs/Sharing.md): where they are sent, null = the operator sends a file; and which have been.
+let sharing = { to: null, matches: {} };
+async function loadSharing() {
+  sharing = await api('/api/shared');
+  $('shareBox').hidden = !sharing.error;
+  $('shareError').textContent = sharing.error ? `Sharing matches: ${sharing.error}` : '';
+}
+function shareButton(j) {
+  if (j.state !== 'Finished' || !(j.played > 0)) return '';
+  const sent = sharing.matches[j.id];
+  if (sent && !sent.refused) return `<button class="act" disabled title="${esc(sharing.to || 'It')} has this match">Shared ✓</button> `;
+  return `<button class="act" data-act="share" data-id="${j.id}" title="${sent ? 'Not taken: ' + esc(sent.refused) : 'Let others study this match: the boards, auctions and play, without addresses and logs'}">Share this match</button> `;
+}
+async function share(j) {
+  const what = 'The boards, the auctions with explanations, the play, the times, and the robots\' names, versions and systems are shared. Servers\' addresses, the event\'s name and the logs are not.\n\nAnybody may then use the match for anything (CC0). Share it only if the robots\' authors do not mind.';
+  if (!confirm(`Share ${j.home} v ${j.away}?\n\n${what}\n\n${sharing.to ? `OK sends it to ${sharing.to}.` : 'OK downloads a zip file, which you send to whoever collects matches.'}`)) return;
+  try {
+    if (sharing.to) { await api(`/api/matches/${j.id}/share`, { method: 'POST' }); await loadSharing(); return; }
+    await api(`/api/matches/${j.id}/share?check=1`);
+    location.href = `/api/matches/${j.id}/share`;
+  } catch (e) { alert(`The match was not shared. ${e.message}`); }
 }
 
 // Only when something is wrong: the tournament site that is told of its matches does not take the updates.
@@ -599,7 +623,8 @@ function controls(j) {
     // The whole match again, as a new match (MatchRunner.ReplayAsync): finished or closed matches only --
     // a stopped one that is not closed is carried on with Continue instead.
     + (j.state === 'Finished' || j.closed
-      ? `<button class="act" data-act="replay" data-id="${j.id}" title="Play this match again as a new match: the same robots, boards and settings (this one is kept)">↻ Replay</button> ` : '');
+      ? `<button class="act" data-act="replay" data-id="${j.id}" title="Play this match again as a new match: the same robots, boards and settings (this one is kept)">↻ Replay</button> ` : '')
+    + shareButton(j);
   if (j.archived)
     return replay + `<button class="act" data-act="unarchive" data-id="${j.id}" title="Back on the main list">Unarchive</button>`;
   if (canArchive(j))
@@ -670,6 +695,12 @@ async function loadJobs() {
 }
 
 async function act(id, what) {
+  if (what === 'share') {
+    const j = jobs.find(x => x.id === id);
+    if (j) await share(j);
+    await loadJobs();
+    return;
+  }
   if (what === 'pace') {
     const j = jobs.find(x => x.id === id);
     if (!j) return;
@@ -987,7 +1018,8 @@ async function showDetail() {
   await showAnalysis(j);
   if (j.state !== 'Queued') {
     const files = await api(`/api/matches/${j.id}/files`);
-    $('files').innerHTML = files.filter(f => f.name !== 'pause').map(f => `<a href="/api/matches/${j.id}/files/${encodeURIComponent(f.name)}">${esc(f.name)}</a>`).join('');
+    $('files').innerHTML = files.filter(f => f.name !== 'pause').map(f => `<a href="/api/matches/${j.id}/files/${encodeURIComponent(f.name)}">${esc(f.name)}</a>`).join('')
+      + (j.state === 'Finished' && j.played > 0 ? `<a href="/api/matches/${j.id}/share" title="The match without addresses and logs, as Share this match gives it">to share (.zip)</a>` : '');
   } else $('files').innerHTML = '';
 }
 
@@ -1077,6 +1109,8 @@ recallTour();
   setInterval(() => loadRequests().catch(() => {}), 15000);
   loadSite().catch(() => {});
   setInterval(() => loadSite().catch(() => {}), 15000);
+  loadSharing().catch(() => {});
+  setInterval(() => loadSharing().catch(() => {}), 15000);
 })();
 </script>
 <footer class="about"><span id="about">ABRA &ndash; Aagaard's Bridge Robot Arena</span>

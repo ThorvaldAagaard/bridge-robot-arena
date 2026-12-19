@@ -182,10 +182,10 @@ namespace Abra.SeatMatch
                                 // which system a result was played, not only what we meant to send.
                                 var caps = SeatApiCapabilities.Parse(root);
                                 var other = ReferenceEquals(team, options.Home) ? options.Away : options.Home;
-                                var sent = caps.SystemParams(team.SharedSystem, team.TheirSystemFor(other), team.EffectiveSharedCarding, team.TheirCardingFor(other));
+                                var sent = caps.SystemParams(team.SharedSystem, team.TheirSystemFor(other), team.OurCarding, team.TheirCardingFor(other));
                                 sb.AppendLine($"    systems   {caps.Describe()}");
                                 sb.AppendLine($"    sends     {(sent.Count == 0 ? "(none)" : string.Join(" ", sent))}"
-                                    + $"   (ours {team.SharedSystem ?? "?"}/{team.EffectiveSharedCarding ?? "?"}, theirs {team.TheirSystemFor(other) ?? "?"}/{team.TheirCardingFor(other) ?? "?"})");
+                                    + $"   (ours {team.SharedSystem ?? "?"}/{team.OurCarding ?? "?"}, theirs {team.TheirSystemFor(other) ?? "?"}/{team.TheirCardingFor(other) ?? "?"})");
                                 if (SessionPreferences.SessionFor(team.Name) is { } session)
                                     sb.AppendLine($"    session   {session}");
                                 foreach (var note in SessionPreferences.NotesFor(team.Name))

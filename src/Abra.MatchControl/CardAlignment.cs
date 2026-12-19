@@ -76,6 +76,13 @@ namespace Abra.MatchControl
                 ? list.FirstOrDefault(l => string.Equals(l, name, StringComparison.OrdinalIgnoreCase))
                 : SeatApiCardNames.Advertised(name, list);
 
+        /// <summary>
+        /// <see cref="Listed"/> for an Abra.TmSeatApi robot. Those list robots' cards, not the generic SAYC, so SAYC is told as
+        /// Robo-Sayc. Without it they read a SAYC card by the players' names: as the robot's default, often a 2/1.
+        /// </summary>
+        public static string? ListedByTmRobot(string name, IReadOnlyList<string> list)
+            => Listed(name, list) ?? (string.Equals(name, "SAYC", StringComparison.OrdinalIgnoreCase) ? Listed("Robo-Sayc", list) : null);
+
         /// <summary>The robot the robot-keyed tables read a card as, walking the card's path.</summary>
         public static (string? Robot, string? Step, string Quality) RobotFor(string card)
         {
@@ -115,7 +122,7 @@ namespace Abra.MatchControl
                     return R(null, TeamArguments.Robot(opponent), "table", $"reads {TeamArguments.Robot(opponent)} by the players' names (its own table for that robot)");
                 if (reads.ReadsSystems is { } tmList)
                 {
-                    var (told, step, q) = Walk(card, n => Listed(n, tmList));
+                    var (told, step, q) = Walk(card, n => ListedByTmRobot(n, tmList));
                     return told != null
                         ? R(told, SeatApiCardNames.RobotForCard(told), q, $"told opponentCard={told}" + (q == "exact" ? "" : $" (nearest it lists to {card})") + $": its launcher reads {SeatApiCardNames.RobotForCard(told) ?? told}")
                         : R(null, TeamArguments.Robot(opponent), "none", $"it lists nothing near {card}; it reads {TeamArguments.Robot(opponent)} by the players' names");

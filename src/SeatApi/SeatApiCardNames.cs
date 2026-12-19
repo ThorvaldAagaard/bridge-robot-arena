@@ -142,9 +142,14 @@ namespace SeatApi
             ["Creole"] = "GIB-BBO",
             // DownTwo's own card (named by it since 2026-12-10): GIB 2/1 as on BBO, so GIB-BBO where it is not listed.
             ["DownTwo-21GF"] = "GIB-BBO",
+            // Redoublet's own card (2026-12-17): GIB-BBO without 22 settings it does not play.
+            ["Redoublet"] = "GIB-BBO",
             // CardBot-RL's is natural with a few conventions, nearest a plain 2/1.
             ["CardBot-Brill"] = "Brill-21GF",
             ["CardBot-RL"] = "21GF",
+            // Its two team cards, by the card its server gives for each.
+            ["CardBot-GIB-Team"] = "GIB-BBO",
+            ["CardBot-21GF-Team"] = "Brill-21GF",
         };
 
         /// <summary>The generic system of a card name or alias (<c>LIA-21GF</c> -> <c>21GF</c>); null when it has none.</summary>

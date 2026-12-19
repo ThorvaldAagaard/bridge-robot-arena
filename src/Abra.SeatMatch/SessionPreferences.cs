@@ -44,6 +44,7 @@ namespace Abra.SeatMatch
             // Each side is decided against what the other reads, which never changes with the other's own preference.
             var newHome = homeCaps == null ? home : await ApplyOneAsync(home, away, homeCaps, cancellationToken).ConfigureAwait(false);
             var newAway = awayCaps == null ? away : await ApplyOneAsync(away, home, awayCaps, cancellationToken).ConfigureAwait(false);
+            (newHome, newAway) = (ForgetOldCarding(newHome, homeCaps, away, newAway), ForgetOldCarding(newAway, awayCaps, home, newHome));
             foreach (var team in new[] { newHome, newAway })
             {
                 if (SessionFor(team.Name) is { } session) log.WriteLine($"  {team.Name} session: {session}");
@@ -52,6 +53,14 @@ namespace Abra.SeatMatch
             }
             return (newHome, newAway);
         }
+
+        /// <summary>
+        /// The opponents' server preferred another carding than its default card's, so <paramref name="team"/> is not told
+        /// the default's (<c>--*-reads-carding</c>) any more -- unless it asked for a carding itself.
+        /// </summary>
+        internal static TeamSpec ForgetOldCarding(TeamSpec team, SeatApiCapabilities? caps, TeamSpec opponentsBefore, TeamSpec opponents)
+            => opponentsBefore.OwnCarding != null && opponents.OwnCarding == null && caps?.Preferred.ContainsKey("theirCarding") != true
+                ? team with { ReadsOpponentsAsCarding = null } : team;
 
         /// <summary>The team's server answered with a <c>preferred</c>: its capabilities; else null.</summary>
         private static async Task<SeatApiCapabilities?> PreferenceOfAsync(TeamSpec team, TeamSpec opponents, string eventName, CancellationToken ct)
@@ -74,7 +83,7 @@ namespace Abra.SeatMatch
                     .Where(caps.Preferred.ContainsKey).Select(p => $"{p}={caps.Preferred[p]}")));
         }
 
-        private static async Task<TeamSpec> ApplyOneAsync(TeamSpec team, TeamSpec opponents, SeatApiCapabilities caps, CancellationToken ct)
+        internal static async Task<TeamSpec> ApplyOneAsync(TeamSpec team, TeamSpec opponents, SeatApiCapabilities caps, CancellationToken ct)
         {
             var notes = Notes[team.Name] = new List<string>();
             var reader = await ReaderOfAsync(opponents, ct).ConfigureAwait(false);
@@ -94,16 +103,16 @@ namespace Abra.SeatMatch
                 }
             }
             // Its own carding: likewise, judged against the system the other side now reads it with.
-            if (Wanted(caps, "ourCarding", notes) is { } carding && !SeatApiCardNames.Same(carding, result.EffectiveSharedCarding ?? ""))
+            if (Wanted(caps, "ourCarding", notes) is { } carding && !SeatApiCardNames.Same(carding, result.OurCarding ?? ""))
             {
                 if (team.CardChosen)
-                    notes.Add($"ourCarding={carding} not used: {team.SharedSystem} was chosen for this match; it plays {result.EffectiveSharedCarding}");
+                    notes.Add($"ourCarding={carding} not used: {team.SharedSystem} was chosen for this match; it plays {result.OurCarding}");
                 else if (reader.ReadsCarding(carding, result.SystemName) is { } why)
-                    notes.Add($"ourCarding={carding} not used: {why}; it plays {result.EffectiveSharedCarding ?? "its own default"}");
+                    notes.Add($"ourCarding={carding} not used: {why}; it plays {result.OurCarding ?? "its own default"}");
                 else
                 {
-                    result = result with { SharedCarding = carding };
-                    notes.Add($"ourCarding={carding} used (in place of {team.EffectiveSharedCarding ?? "none"})");
+                    result = result with { SharedCarding = carding, OwnCarding = null };
+                    notes.Add($"ourCarding={carding} used (in place of {team.OurCarding ?? "none"})");
                 }
             }
             // How it reads the opponents: its own model, so whatever it lists.
@@ -112,10 +121,10 @@ namespace Abra.SeatMatch
                 result = result with { ReadsOpponentsAsSystem = theirs };
                 notes.Add($"theirSystem={theirs} used: it reads {opponents.Name} with it (they play {opponents.SharedSystem ?? "an unnamed system"})");
             }
-            if (Wanted(caps, "theirCarding", notes) is { } theirCarding && !SeatApiCardNames.Same(theirCarding, opponents.EffectiveSharedCarding ?? ""))
+            if (Wanted(caps, "theirCarding", notes) is { } theirCarding && !SeatApiCardNames.Same(theirCarding, team.TheirCardingFor(opponents) ?? ""))
             {
                 result = result with { ReadsOpponentsAsCarding = theirCarding };
-                notes.Add($"theirCarding={theirCarding} used: it reads {opponents.Name}'s leads and signals with it (they play {opponents.EffectiveSharedCarding ?? "an unnamed carding"})");
+                notes.Add($"theirCarding={theirCarding} used: it reads {opponents.Name}'s leads and signals with it (they play {opponents.OurCarding ?? "an unnamed carding"})");
             }
             return result;
         }

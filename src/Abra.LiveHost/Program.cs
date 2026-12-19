@@ -69,6 +69,8 @@ namespace Abra.LiveHost
                     EventHours = eventHours,
                     LocalOnly = localOnly,
                     PublishPort = publishPort,
+                    CollectMatches = Environment.GetEnvironmentVariable("SHARED_MATCHES")?.Trim().ToLowerInvariant() is "yes" or "true" or "1" or "on",
+                    CollectNot = Environment.GetEnvironmentVariable("SHARED_MATCHES_NOT"),
                 });
             }
             catch (InvalidOperationException ex)
@@ -130,7 +132,9 @@ Endpoints: /  the page   /events  the live stream   /state  one state   /match.p
            /publish-idle    (POST: Match Control has nothing left; a finished or
            interrupted card gives way to the idle page now)
            /request  the form for asking for a match; the requests are kept in --data
-           and decided from Abra.MatchControl over the publish port");
+           and decided from Abra.MatchControl over the publish port
+           /api/shared-matches (POST: a finished match from another arena, only with
+           SHARED_MATCHES=yes in the environment; kept in --data, in shared)");
         }
     }
 }

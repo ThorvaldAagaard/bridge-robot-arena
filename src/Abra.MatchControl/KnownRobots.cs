@@ -22,7 +22,7 @@ namespace Abra.MatchControl
             // They play GIB's 2/1 as BBO does.
             new("BrilliaNN", "BBOBen", Plays: "GIB-BBO"),
             new("MortyAI", "GIB"), new("MortyAINovel", "GIB", Card: "MortyAINovel"), new("Jethro", "GIB", Card: "Jethro"),
-            new("Tenace", "GIB", Card: "Tenace"), new("OpenBridge", "GIB"), new("BridgeCaptain", "GIB"),
+            new("Tenace", "GIB", Card: "Tenace"), new("OpenBridge", "GIB"), new("Redoublet", "GIB"), new("BridgeCaptain", "GIB"),
             new("CardBot", "BEN"),
             new("BBAZBridge", "BBA", "bba"),
             new("RoboBridge", null, "robobridge"),

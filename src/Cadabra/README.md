@@ -24,7 +24,7 @@ It is part of ABRA: the report appears on the live page and in Match Control aft
 a PBN file from any program that writes `[Room "Open"]` and `[Room "Closed"]`:
 
 ```
-docker run -d -p 8095:8095 ghcr.io/thorvaldaagaard/cadabra:1.0.0
+docker run -d -p 8095:8095 ghcr.io/thorvaldaagaard/cadabra:1.0.1
 curl --data-binary @match.pbn http://localhost:8095/api/analyse
 ```
 

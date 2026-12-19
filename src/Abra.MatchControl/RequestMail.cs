@@ -23,7 +23,8 @@ namespace Abra.MatchControl
     ///
     /// The two ENGINES' owners are told too (engines.json <c>ownerEmail</c>, or the robot's card): when the match finishes, each
     /// owner gets the result and the PBN, and -- only for an engine that runs on our site -- a zip of that
-    /// engine's OWN logs (today Brill.Service's decision logs; nothing about the opponent). Owners of both engines at one address get one mail. Only matches that END after
+    /// engine's OWN logs (today Brill.Service's decision logs; nothing about the opponent). One mail per engine, to all its owner's
+    /// addresses; owners of both engines at one address get one mail. Only matches that END after
     /// this was switched on are mailed (<see cref="OwnersSinceKey"/>), so no owner gets an old result.
     ///
     /// Each mail goes out ONCE: what was sent is kept in <c>request-mail.json</c> in the data folder, so a
@@ -282,26 +283,16 @@ namespace Abra.MatchControl
                 _log.LogWarning("Owner mail {Id}: engines.json unreadable ({Message}); retried next tick.", job.Id, ex.Message);
                 return false;
             }
-            // Address -> the engines of this match it owns: one mail for Brill v Brill-something at one address.
-            var byAddress = new Dictionary<string, List<EngineDef>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in new[] { job.Home, job.Away }.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
+            var engines = new[] { job.Home, job.Away }.Distinct(StringComparer.OrdinalIgnoreCase)
                 // As the match played it: BBAZBridge on its backupUrl (zbridge.club) is the author's server, whose logs it keeps.
-                var engine = catalog.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.For(job);
-                if (engine == null || string.IsNullOrWhiteSpace(engine.OwnerEmail)) continue;
-                foreach (var address in engine.OwnerEmail.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(IsEmail))
-                {
-                    if (!byAddress.TryGetValue(address, out var owned)) byAddress[address] = owned = new();
-                    owned.Add(engine);
-                }
-            }
-            foreach (var (address, owned) in byAddress)
+                .Select(name => catalog.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.For(job))
+                .OfType<EngineDef>();
+            foreach (var (addresses, owned) in OwnerMails(engines))
             {
                 var (subject, text, attachments) = await ComposeOwnerAsync(job, owned, ct).ConfigureAwait(false);
-                // Named only when every engine at this address has the same owner and the address is theirs alone.
+                // Named only when every engine in the mail has the same owner and the mail goes to one address.
                 var names = owned.Select(e => e.Owner?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                bool alone = owned.All(e => e.OwnerEmail!.Split(',', StringSplitOptions.RemoveEmptyEntries).Length == 1);
-                var to = OwnerRecipients(names.Count == 1 && alone ? names[0] : null, new[] { address });
+                var to = OwnerRecipients(names.Count == 1 ? names[0] : null, addresses);
                 var mail = new Dictionary<string, object> { ["from"] = From, ["to"] = to, ["subject"] = subject, ["text"] = text };
                 if (ReplyTo != null) mail["reply_to"] = ReplyTo;
                 if (Bcc != null) mail["bcc"] = new[] { Bcc };
@@ -311,6 +302,30 @@ namespace Abra.MatchControl
                     return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// The owners' result mails for a match: one per robot, to all its owner's addresses together, and one for both robots
+        /// at an address that owns both (Brill v BrilliaNN). An address that owns both gets only that mail; the other owners of
+        /// each robot get their robot's.
+        /// </summary>
+        internal static List<(string[] Addresses, List<EngineDef> Owned)> OwnerMails(IEnumerable<EngineDef> engines)
+        {
+            // Address -> the engines of this match it owns.
+            var byAddress = new Dictionary<string, List<EngineDef>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var engine in engines)
+            {
+                if (string.IsNullOrWhiteSpace(engine.OwnerEmail)) continue;
+                foreach (var address in engine.OwnerEmail.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(IsEmail))
+                {
+                    if (!byAddress.TryGetValue(address, out var owned)) byAddress[address] = owned = new();
+                    if (!owned.Contains(engine)) owned.Add(engine);
+                }
+            }
+            // Addresses that own the same engines share one mail.
+            return byAddress.GroupBy(a => string.Join("\n", a.Value.Select(e => e.Name)), StringComparer.OrdinalIgnoreCase)
+                .Select(g => (g.Select(a => a.Key).ToArray(), g.First().Value))
+                .ToList();
         }
 
         private async Task<(string Subject, string Text, List<object> Attachments)> ComposeOwnerAsync(MatchJob job, List<EngineDef> owned, CancellationToken ct)

@@ -93,7 +93,8 @@ namespace Abra.MatchControl
             var lines = new List<string>();
             // A requested match the visitor wanted off the live page: no link to a page that shows another match.
             bool shown = job.Stream || job.OnAir;
-            string? url = kind == Start && !shown ? null : live;
+            // The match's own address, not the live page's: that shows another match when this one is paused or over.
+            string? url = live == null || (kind == Start && !shown) ? null : $"{live}past/{Uri.EscapeDataString(job.Id)}/";
             if (kind == Start)
             {
                 lines.Add($"**{Plain(home)}** v **{Plain(away)}**, {Boards(job.Boards - Math.Max(0, job.Start - 1))}" + (shown ? "" : ", played off the live page"));
@@ -102,8 +103,6 @@ namespace Abra.MatchControl
             {
                 lines.Add($"**{Plain(home)} {TournamentDetails.Score(job)} {Plain(away)}** (IMPs, {Boards(job.Played ?? 0)})");
                 if (job.Void > 0) lines.Add($"{Boards(job.Void)} void");
-                // The match's own page: the live page has moved on to the next match by the time this is read.
-                if (live != null) url = $"{live}past/{Uri.EscapeDataString(job.Id)}/";
             }
             if (MatchRunner.TournamentLink(job, options.SiteUrl) is { } link) lines.Add($"[{link.Text}]({link.Url})");
 

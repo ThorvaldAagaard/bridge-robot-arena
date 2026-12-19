@@ -13,6 +13,7 @@ using Abra.Shared;
 //   CONTROL_PASSWORD          the operator's password, 12 characters or more (Access.cs). Empty = no sign-in, and no answer through a proxy
 //   DOCKER_VIEW_URL           optional: the helper that looks at Docker on this computer (docker-compose.docker.yml, DockerView.cs)
 //   SITE_UPDATE_URL           optional: the tournament site told of its matches and the robots, with SITE_UPDATE_TOKEN (SiteUpdates.cs)
+//   SHARE_MATCHES_URL         optional: an arena that collects matches; with SHARE_MATCHES_AUTO=yes every finished one is sent (MatchSharing.cs)
 //   MAX_PARALLEL_MATCHES      how many 'parallel' tournament matches run at once (default 8)
 //   MAX_PARALLEL_LOAD         how many cores of the match PC they may use together (default 20; engines.json "load")
 //
@@ -84,6 +85,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SiteUpdates>());
 // Every finished match filed as a BrillTM_ report zip with both teams' logs (MatchReports.cs): MATCH_REPORTS_DIR.
 builder.Services.AddSingleton<MatchReports>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchReports>());
+// Finished matches given to others: as a file, or sent to SHARE_MATCHES_URL (MatchSharing.cs).
+builder.Services.AddSingleton<MatchSharing>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchSharing>());
 // The cards each engine can be entered with, learned from its GET /.
 builder.Services.AddSingleton<EngineCards>();
 // The Engines box's Update button: the container hosts' image jobs, through their agents (ImageUpdates.cs).
@@ -1025,6 +1029,25 @@ app.MapPost("/api/matches/{id}/report", async (string id, MatchRunner runner, Ma
     var (name, why) = await reports.FileAsync(job, ct);
     return name != null ? Results.Ok(new { name }) : Results.BadRequest(new { error = why });
 });
+
+// The match as it may be given to others, without addresses and logs: GET is the file, POST sends it to SHARE_MATCHES_URL.
+app.MapGet("/api/matches/{id}/share", (string id, string? check, MatchRunner runner, MatchSharing sharing) =>
+{
+    var job = runner.Find(id);
+    if (job == null) return Results.NotFound();
+    var (zip, name, why) = sharing.Zip(job);
+    // The page asks first whether there is a file, so it can tell why not.
+    if (zip != null && check != null) return Results.Ok();
+    return zip != null ? Results.File(zip, "application/zip", name) : Results.BadRequest(why);
+});
+app.MapPost("/api/matches/{id}/share", async (string id, MatchRunner runner, MatchSharing sharing, CancellationToken ct) =>
+{
+    var job = runner.Find(id);
+    if (job == null) return Results.NotFound();
+    var (why, _) = await sharing.SendAsync(job, ct);
+    return why == null ? Results.Ok() : Results.BadRequest(why);
+});
+app.MapGet("/api/shared", (MatchSharing sharing) => new { to = sharing.To?.Host, auto = sharing.Auto, error = sharing.Error, matches = sharing.Done() });
 
 app.MapGet("/api/matches/{id}/files", (string id, MatchRunner runner) =>
 {

@@ -3,6 +3,7 @@ using Xunit;
 namespace Abra.MatchControl.Tests
 {
     /// <summary>A robot added on the page Robots is recognised, so it and its opponents are told each other's systems.</summary>
+    [Collection("CardAlignment")]   // one test sets the static nearest chains
     public class KnownRobotsTests
     {
         private static EngineDef Added(string name, string? says = null, string url = "http://h:1")
@@ -83,6 +84,59 @@ namespace Abra.MatchControl.Tests
         [Fact]
         public void WBridge5_is_read_by_the_card_its_settings_play()
             => Assert.Equal("WBridge5-Sayc", CardAlignment.For(Added("BEN"), Added("WBridge5"), null, new(new[] { "WBridge5-21GF", "WBridge5-Sayc" }, false)).Told);
+
+        /// <summary>
+        /// Redoublet plays its own card, GIB-BBO without 22 settings. A robot that does not list that card is told GIB-BBO, and
+        /// robots with tables of their own read it as GIB 2/1 as BBO plays it.
+        /// </summary>
+        [Fact]
+        public void Redoublet_is_read_as_GIB_on_BBO_where_its_own_card_is_not_listed()
+        {
+            var redoublet = Added("Redoublet", "Redoublet");
+            Assert.Equal("Redoublet", redoublet.KnownAs);
+            Assert.Equal("GIB-BBO", CardAlignment.For(Added("Other"), redoublet, "Redoublet", new(new[] { "GIB-BBO", "BEN-21GF" }, false)).Told);
+            Assert.Equal("Redoublet", CardAlignment.For(Added("Other"), redoublet, "Redoublet", new(new[] { "GIB-BBO", "Redoublet" }, false)).Told);
+            Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("Redoublet", "GIB"));
+            Assert.Equal("GIB-BBO", SeatApi.OpponentCards.RoboBridgeCard("Redoublet", "GIB"));
+        }
+
+        /// <summary>The card file published beside Match Control gives Redoublet's nearest cards.</summary>
+        [Fact]
+        public void Redoublets_card_file_names_its_nearest_cards()
+        {
+            var chains = SeatApi.SeatApiCardFiles.NearestChains(Path.Combine(AppContext.BaseDirectory, "Systems"));
+            Assert.Equal(new[] { "GIB-BBO", "21GF" }, chains["Redoublet"]);
+            Assert.Equal(new[] { "SAYC" }, chains["Redoublet-Clubspeler"]);
+        }
+
+        /// <summary>CardBot's server lists its cards, so they are offered without a setting; the others read them as the nearest card.</summary>
+        [Theory]
+        [InlineData("CardBot-GIB-Team", "GIB-BBO", "Systems/BBOGib")]
+        [InlineData("CardBot-21GF-Team", "Brill-21GF", "Systems/Brill")]
+        public void CardBots_team_cards_are_offered_and_read_as_their_nearest_card(string card, string nearest, string system)
+        {
+            var cardbot = Added("CardBot", "CardBot");
+            var cards = new EngineCards();
+            cards.Learn(cardbot, EngineCards.ReadAnswer(
+                "{\"playsSystems\":[\"CardBot-RL\",\"GIB-BBO\",\"Brill-21GF\",\"CardBot-GIB-Team\",\"CardBot-21GF-Team\"],\"defaults\":{\"ourSystem\":\"CardBot-RL\"}}")!);
+            Assert.Null(cards.CardError(cardbot, card));
+            Assert.Equal(5, cards.For(cardbot).Cards.Count);
+
+            var chains = SeatApi.SeatApiCardFiles.NearestChains(Path.Combine(AppContext.BaseDirectory, "Systems"));
+            var before = CardAlignment.Nearest;
+            try
+            {
+                CardAlignment.Nearest = c => chains.TryGetValue(c, out var chain) ? chain : Array.Empty<string>();
+                string[] lists = { "BEN-21GF", "GIB-BBO", "Brill-21GF" };
+                Assert.Equal(nearest, CardAlignment.For(Added("Other"), cardbot, card, new(lists, false)).Told);
+                Assert.Equal(nearest, CardAlignment.For(Added("Other"), cardbot, card, new(lists, true)).Told);   // a Table Manager robot
+                Assert.Equal(system, CardAlignment.For(new EngineDef { Name = "Brill", Kind = "brill", Url = "http://b" }, cardbot, card, new(null, false)).Told);
+            }
+            finally
+            {
+                CardAlignment.Nearest = before;
+            }
+        }
 
         [Fact]
         public void An_unknown_robot_is_told_as_before()

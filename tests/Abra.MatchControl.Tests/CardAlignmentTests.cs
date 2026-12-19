@@ -86,6 +86,17 @@ namespace Abra.MatchControl.Tests
         }
 
         [Fact]
+        public void A_table_manager_robot_is_told_SAYC_as_Robo_Sayc()
+        {
+            // Abra.TmSeatApi lists robots' cards, not SAYC: without this BBA-Sayc was read by the players' names.
+            var r = CardAlignment.For(Shark, Bba, "BBA-Sayc", Tm);
+            Assert.Equal(("generic", "Robo-Sayc", "RoboBridge"), (r.Quality, r.Told, r.Robot));
+            Assert.Equal("Robo-Sayc", ParamValue(TeamArguments.For("home", Shark, Bba, null, "BBA-Sayc", Tm), "opponentCard"));
+            // One that does list SAYC is told SAYC.
+            Assert.Equal("SAYC", CardAlignment.For(Shark, Bba, "BBA-Sayc", new EngineReads(new[] { "Robo-Sayc", "SAYC" }, true)).Told);
+        }
+
+        [Fact]
         public void A_table_manager_robot_reads_a_default_card_by_player_name_and_a_chosen_one_by_opponentCard()
         {
             var byName = CardAlignment.For(Bba, Shark, null, Tm);

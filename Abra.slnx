@@ -9,6 +9,7 @@
     <Project Path="src/SeatApi/SeatApi.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Abra.LiveHost.Tests/Abra.LiveHost.Tests.csproj" />
     <Project Path="tests/Abra.MatchControl.Tests/Abra.MatchControl.Tests.csproj" />
     <Project Path="tests/Abra.SeatMatch.Tests/Abra.SeatMatch.Tests.csproj" />
     <Project Path="tests/Abra.TmSeatApi.Tests/Abra.TmSeatApi.Tests.csproj" />

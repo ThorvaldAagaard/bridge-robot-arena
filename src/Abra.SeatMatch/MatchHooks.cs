@@ -141,7 +141,7 @@ namespace Abra.SeatMatch
                     // The systems as the spec sends them: only names the server advertised -- unless the team's own
                     // parameters set one, which every /bid and /play then carries: the match must be told the same.
                     query.AddRange(SeatApiCapabilities.WithHandSet(caps.SystemParams(team.SharedSystem, team.TheirSystemFor(opponents),
-                        team.EffectiveSharedCarding, team.TheirCardingFor(opponents)), team.ExtraQueryParams));
+                        team.OurCarding, team.TheirCardingFor(opponents)), team.ExtraQueryParams));
                     // Brill.Service's own names (its extension): a Brill.Service team, or a Brill card
                     // server, models systems that have no shared name (Lia, BBA, ...).
                     if (team.Kind == SeatRobotKind.BrillService || !string.IsNullOrWhiteSpace(team.PlayBaseUrl))

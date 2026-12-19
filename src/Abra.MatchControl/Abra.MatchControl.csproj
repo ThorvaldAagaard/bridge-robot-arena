@@ -4,6 +4,7 @@
     <ProjectReference Include="../SeatApi/SeatApi.csproj" />
     <Compile Include="../Shared/AbraInfo.cs" Link="Shared/AbraInfo.cs" />
     <Compile Include="../Shared/PbnBoardNumbers.cs" Link="Shared/PbnBoardNumbers.cs" />
+    <Compile Include="../Shared/SharedMatch.cs" Link="Shared/SharedMatch.cs" />
     <InternalsVisibleTo Include="Abra.MatchControl.Tests" />
     <Content Update="engines.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Update="Systems/**/carding.json" CopyToOutputDirectory="PreserveNewest" />

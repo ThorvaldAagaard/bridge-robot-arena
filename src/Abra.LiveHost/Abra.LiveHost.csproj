@@ -7,6 +7,8 @@
     <Compile Include="../Shared/AbraInfo.cs" Link="Shared/AbraInfo.cs" />
     <Compile Include="../Shared/CliArgs.cs" Link="Shared/CliArgs.cs" />
     <Compile Include="../Shared/PbnBoardNumbers.cs" Link="Shared/PbnBoardNumbers.cs" />
+    <Compile Include="../Shared/SharedMatch.cs" Link="Shared/SharedMatch.cs" />
+    <InternalsVisibleTo Include="Abra.LiveHost.Tests" />
     <!-- The same page SeatMatch serves for its own watch flag, so the two cannot drift apart. -->
     <EmbeddedResource Include="../Abra.SeatMatch/Watch/watch.html" LogicalName="Abra.LiveHost.watch.html" Link="Watch/watch.html" />
     <EmbeddedResource Include="request.html" LogicalName="Abra.LiveHost.request.html" />

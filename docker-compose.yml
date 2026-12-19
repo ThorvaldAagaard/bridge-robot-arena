@@ -4,7 +4,7 @@ name: abra
 
 services:
   match-control:
-    image: ghcr.io/thorvaldaagaard/abra-match-control:${ABRA_VERSION:-1.0.0}
+    image: ghcr.io/thorvaldaagaard/abra-match-control:${ABRA_VERSION:-1.0.1}
     restart: unless-stopped
     depends_on:
       data-owner: { condition: service_completed_successfully }
@@ -27,7 +27,7 @@ services:
     volumes: ["./data/match-control:/data"]
 
   live-host:
-    image: ghcr.io/thorvaldaagaard/abra-live-host:${ABRA_VERSION:-1.0.0}
+    image: ghcr.io/thorvaldaagaard/abra-live-host:${ABRA_VERSION:-1.0.1}
     restart: unless-stopped
     depends_on:
       data-owner: { condition: service_completed_successfully }
@@ -37,18 +37,20 @@ services:
       TZ: ${TZ:-Europe/Copenhagen}
       CARD_PAGE_URL: ${CARD_PAGE_URL:-}
       DISCORD_INVITE_URL: ${DISCORD_INVITE_URL:-}
+      SHARED_MATCHES: ${SHARED_MATCHES:-}
+      SHARED_MATCHES_NOT: ${SHARED_MATCHES_NOT:-}
     volumes: ["./data/live-host:/data"]
 
   # Cadabra - calculate, analyse, diagnose: the report on each finished match. Leave it out (and CADABRA_URL) to do without.
   cadabra:
-    image: ghcr.io/thorvaldaagaard/cadabra:${ABRA_VERSION:-1.0.0}
+    image: ghcr.io/thorvaldaagaard/cadabra:${ABRA_VERSION:-1.0.1}
     restart: unless-stopped
     cpus: 2
     mem_limit: 2g
 
   # Runs once at every start: Docker on Linux creates the data folders as root, and ABRA does not run as root.
   data-owner:
-    image: ghcr.io/thorvaldaagaard/abra-live-host:${ABRA_VERSION:-1.0.0}
+    image: ghcr.io/thorvaldaagaard/abra-live-host:${ABRA_VERSION:-1.0.1}
     user: "0:0"
     network_mode: none
     entrypoint: ["chown", "-R", "${ABRA_UID:-1000}:${ABRA_GID:-1000}", "/data"]
@@ -57,13 +59,13 @@ services:
     volumes: ["./data/match-control:/data/match-control", "./data/live-host:/data/live-host"]
 
   robot-a:
-    image: ghcr.io/thorvaldaagaard/abra-sample-robot:${ABRA_VERSION:-1.0.0}
+    image: ghcr.io/thorvaldaagaard/abra-sample-robot:${ABRA_VERSION:-1.0.1}
     restart: unless-stopped
     command: ["Robot A"]
     init: true
 
   robot-b:
-    image: ghcr.io/thorvaldaagaard/abra-sample-robot:${ABRA_VERSION:-1.0.0}
+    image: ghcr.io/thorvaldaagaard/abra-sample-robot:${ABRA_VERSION:-1.0.1}
     restart: unless-stopped
     command: ["Robot B"]
     init: true

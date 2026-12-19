@@ -238,6 +238,15 @@ namespace Abra.SeatMatch
         public string? EffectiveSharedCarding => SharedCarding ?? SharedSystem;
 
         /// <summary>
+        /// The carding this team's server is told it plays, when that is not the name the opponents know it by
+        /// (<c>--home-own-carding</c>): a robot read as another robot still leads by its own default card.
+        /// </summary>
+        public string? OwnCarding { get; init; }
+
+        /// <summary>What this team's server is sent as <c>ourCarding</c>.</summary>
+        public string? OurCarding => OwnCarding ?? EffectiveSharedCarding;
+
+        /// <summary>
         /// <see cref="SharedSystem"/> was chosen for this match (<c>--home-card-chosen</c>), so the server's own
         /// <c>preferred</c> <c>ourSystem</c> / <c>ourCarding</c> does not replace it (<see cref="SessionPreferences"/>).
         /// False: the team plays its default, which its server may change.
@@ -248,7 +257,8 @@ namespace Abra.SeatMatch
         /// The card this team's server asked to read its opponents with, in the <c>preferred</c> of its <c>GET
         /// /</c> (the Seat Robot API section 4, "The session you are asked about"; applied by <see
         /// cref="SessionPreferences"/>): sent as <c>theirSystem</c> / <c>theirCarding</c> in place of the
-        /// opponents' own names. Null: the opponents' names, as before.
+        /// opponents' own names. The carding may also be given with <c>--home-reads-carding</c>, which a
+        /// <c>preferred</c> one replaces. Null: the opponents' names, as before.
         /// </summary>
         public string? ReadsOpponentsAsSystem { get; init; }
         public string? ReadsOpponentsAsCarding { get; init; }
@@ -279,7 +289,7 @@ namespace Abra.SeatMatch
                 PlayBaseUrl = playUrl,
                 BearerToken = BearerToken,
                 OurSystem = SharedSystem,
-                OurCarding = EffectiveSharedCarding,
+                OurCarding = OurCarding,
                 TheirSystem = TheirSystemFor(opponents),
                 TheirCarding = TheirCardingFor(opponents),
                 SendAlerts = WithholdAlerts ? false : null,

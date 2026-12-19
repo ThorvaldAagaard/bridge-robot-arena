@@ -71,6 +71,43 @@ namespace Abra.MatchControl.Tests
             Assert.Null(new EngineCards().LearnedDefault(morty));   // never asked: no stated default
         }
 
+        [Fact]
+        public void A_robot_read_as_another_leads_by_its_own_card_and_the_opponents_are_told_so_where_they_list_it()
+        {
+            // CardBot on CardBot-RL is read as BEN, and was told ourCarding=BEN-21GF, which it also lists.
+            var cardbot = new EngineDef { Name = "CardBot", Kind = "seatapi", System = "CardBot-RL", ReadAs = "BEN", Url = "http://c" };
+            var other = new EngineDef { Name = "SomeRobot", Kind = "seatapi", System = "SAYC", Url = "http://s" };
+            var ben = new EngineDef { Name = "BEN", Kind = "ben", Reads = "ben", Url = "http://e" };
+            var cards = new EngineCards();
+            cards.Learn(cardbot, EngineCards.ReadAnswer(
+                "{\"playsSystems\":[\"CardBot-RL\",\"GIB-BBO\"],\"cardings\":[\"CardBot-RL\",\"BEN-21GF\"],\"defaults\":{\"ourSystem\":\"CardBot-RL\"}}")!);
+            var lists = new EngineReads(new[] { "BEN-21GF" }, false, new[] { "BEN-21GF", "CardBot-RL" });
+            var listsNot = new EngineReads(new[] { "BEN-21GF" }, false, new[] { "BEN-21GF" });
+            try
+            {
+                TeamArguments.AdvertisedDefault = cards.LearnedDefault;
+                var args = TeamArguments.For("away", cardbot, Brill, reads: cards.ReadsOf(cardbot));
+                Assert.Equal("CardBot-RL", ParamValue(args, "ourSystem"));
+                Assert.Equal("CardBot-RL", Arg(args, "--away-own-carding"));
+                Assert.Equal("BEN-21GF", Arg(args, "--away-shared-carding"));
+                // A chosen card goes as the shared name; a carding it does not list is never sent.
+                Assert.DoesNotContain("--away-own-carding", TeamArguments.For("away", cardbot, Brill, "GIB-BBO", reads: cards.ReadsOf(cardbot)));
+                Assert.DoesNotContain("--away-own-carding", TeamArguments.For("away", cardbot, Brill, reads: listsNot));
+
+                // The opponents: its own carding where they list it, and only on its default card.
+                Assert.Equal("CardBot-RL", Arg(TeamArguments.For("home", other, cardbot, reads: lists), "--home-reads-carding"));
+                Assert.DoesNotContain("--home-reads-carding", TeamArguments.For("home", other, cardbot, reads: listsNot));
+                Assert.DoesNotContain("--home-reads-carding", TeamArguments.For("home", other, cardbot, null, "GIB-BBO", lists));
+                Assert.DoesNotContain("--home-reads-carding", TeamArguments.For("home", Brill, cardbot, reads: lists));
+                Assert.Equal("CardBot-RL", ParamValue(TeamArguments.For("home", ben, cardbot, reads: lists), "theirCarding"));
+                Assert.Equal("BEN-21GF", ParamValue(TeamArguments.For("home", ben, cardbot, reads: listsNot), "theirCarding"));
+            }
+            finally
+            {
+                TeamArguments.AdvertisedDefault = _ => null;
+            }
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("Brill-21GF")]   // what the brilliann container's GET / states: the first system its Brill.Service loads

@@ -42,6 +42,10 @@ namespace Abra.LiveHost
         /// The trust moves to the port mapping instead: publish this port on the host's 127.0.0.1 only.
         /// </summary>
         public int PublishPort { get; init; }
+        /// <summary>Take finished matches from other arenas (SharedMatches.cs).</summary>
+        public bool CollectMatches { get; init; }
+        /// <summary>Robots whose matches are not taken, with commas between.</summary>
+        public string? CollectNot { get; init; }
     }
 
     /// <summary>
@@ -84,6 +88,7 @@ namespace Abra.LiveHost
         private readonly CancellationTokenSource _stop = new();
         private readonly byte[] _page, _requestPage, _ddsModule, _ddsWrapper;
         private readonly MatchRequests _requests;
+        private readonly SharedMatches _shared;
         private readonly List<Viewer> _viewers = new();
         private readonly Timer _tick;
         private readonly string _matchFile, _metaFile, _nextFile, _logFile, _eventFile, _resultsFile;
@@ -159,6 +164,7 @@ namespace Abra.LiveHost
             _ddsModule = LoadPage("Abra.LiveHost.dds.out.js");
             _ddsWrapper = LoadPage("Abra.LiveHost.dds.dds.js");
             _requests = new MatchRequests(options.DataDir, Log);
+            _shared = new SharedMatches(options.DataDir, options.CollectMatches, options.CollectNot);
 
             var prefixes = options.LocalOnly
                 ? new[] { $"http://localhost:{options.Port}/" }
@@ -214,6 +220,7 @@ namespace Abra.LiveHost
                 bool newMatch = id != _matchId;
                 if (newMatch)
                 {
+                    LeaveUnfinished(id);
                     _handviewers.Clear();
                     _roomResults.Clear();
                     _pbnText = _pbnName = null;
@@ -899,6 +906,18 @@ namespace Abra.LiveHost
                 return true;
             }
 
+            // A match another arena shares (SharedMatches.cs). With it off, there is no such address.
+            if (post && path == "/api/shared-matches" && _shared.Enabled)
+            {
+                if (!_shared.Admit(ClientAddress(request), DateTime.UtcNow)) { await Answer(response, 429, "That is enough matches for now. Try again in an hour."); return true; }
+                string? pbn = request.ContentLength64 > Abra.Shared.SharedMatch.MaxBytes ? null
+                    : await ReadBodyAsync(request, Abra.Shared.SharedMatch.MaxBytes).ConfigureAwait(false);
+                if (pbn == null) { await Answer(response, 413, "The match is too large."); return true; }
+                var (taken, text) = _shared.Take(pbn, DateTime.UtcNow);
+                await Answer(response, taken, text);
+                return true;
+            }
+
             // Match Control's side: the publish port (or this machine) only, like every publish.
             bool internalRoute = path == "/publish-request-engines" || path == "/requests" || path.StartsWith("/requests/", StringComparison.Ordinal);
             if (!internalRoute) return false;
@@ -1519,6 +1538,82 @@ namespace Abra.LiveHost
             }
         }
 
+        // /past/<id>/ is a match's address from its start, so a link to it (Discord's "Live now") always means that match:
+        // while it is on the live page it leads there, once filed it shows the finished match, and in between -- paused, with
+        // another match on the page -- it tells how far the match is. Kept in data/unfinished.json.
+
+        private sealed class UnfinishedMatch
+        {
+            public string Home { get; set; } = "";
+            public string Away { get; set; } = "";
+            public string? Title { get; set; }
+            public double HomeImps { get; set; }
+            public double AwayImps { get; set; }
+            public int Played { get; set; }
+            public int Total { get; set; }
+            /// <summary>When it left the page, Unix milliseconds.</summary>
+            public long LeftAt { get; set; }
+        }
+
+        private const int MaxUnfinished = 100;
+        private string UnfinishedFile => Path.Combine(_options.DataDir, "unfinished.json");
+
+        /// <summary>The match on screen gives way to match <paramref name="next"/>: noted when it was not finished. Under the gate.</summary>
+        private void LeaveUnfinished(string next)
+        {
+            var all = ReadUnfinished();
+            bool changed = all.Remove(next);   // back on the page
+            if (_table != null && !IsFinished(_table) && _matchId is { } id && PastId.IsMatch(id))
+            {
+                all[id] = new UnfinishedMatch
+                {
+                    Home = _table["home"]?.ToString() ?? "", Away = _table["away"]?.ToString() ?? "", Title = _table["title"]?.ToString(),
+                    HomeImps = Num(_table["homeImps"]) + Num(_table["carryHome"]), AwayImps = Num(_table["awayImps"]) + Num(_table["carryAway"]),
+                    Played = (_rows ?? new JsonArray()).OfType<JsonObject>().Count(r => r["carried"]?.GetValue<bool>() != true),
+                    Total = (int)Num(_table["boardsTotal"]), LeftAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                };
+                changed = true;
+            }
+            if (!changed) return;
+            var newest = all.OrderByDescending(m => m.Value.LeftAt).Take(MaxUnfinished).ToDictionary(m => m.Key, m => m.Value);
+            try { WriteAtomic(UnfinishedFile, JsonSerializer.Serialize(newest, PastJson)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Could not note the unfinished match: {ex.Message}"); }
+        }
+
+        private Dictionary<string, UnfinishedMatch> ReadUnfinished()
+        {
+            try
+            {
+                if (File.Exists(UnfinishedFile)) return JsonSerializer.Deserialize<Dictionary<string, UnfinishedMatch>>(File.ReadAllText(UnfinishedFile), PastJson) ?? new();
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { Log($"Could not read the unfinished matches: {ex.Message}"); }
+            return new();
+        }
+
+        /// <summary>The page of a match that is neither on the live page nor filed; null = never seen here. It looks again every minute.</summary>
+        private static string NotHereHtml(UnfinishedMatch? m, string? live)
+        {
+            string match = m == null ? "This match" : $"<span class=\"h\">{Html(m.Home)}</span> v <span class=\"a\">{Html(m.Away)}</span>";
+            string text = m == null ? "It is not on the live page now. It may be about to start, or it is no longer kept here."
+                : $"{(m.Total > 0 ? $"After {m.Played} of {m.Total} boards. " : "")}The match is not finished, and is not on the live page now.";
+            return $$"""
+                <!doctype html>
+                <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60">
+                <title>{{(m == null ? "Match" : Html($"{m.Home} v {m.Away}"))}}</title>
+                <style>
+                  body { margin: 0; background: #0d1f17; color: #f2f5f3; font-family: "Segoe UI", system-ui, sans-serif; text-align: center; }
+                  main { max-width: 640px; margin: 12vh auto 0; padding: 32px 24px; background: #10261b; border: 1px solid #2a4b3a; border-radius: 14px; }
+                  h1 { font-size: 30px; margin: 0; } .score { font-size: 44px; font-weight: 700; margin: 14px 0; }
+                  p { color: #a9c2b4; line-height: 1.5; } a { color: #ffd84a; } .h { color: #4aa3ff; } .a { color: #ff8a5c; }
+                </style></head><body><main>
+                <h1>{{match}}</h1>
+                {{(m == null ? "" : $"<div class=\"score\">{ImpText(m.HomeImps)} &ndash; {ImpText(m.AwayImps)}</div>")}}
+                <p>{{text}} Keep this page open: it shows the match when it goes on, and the result when it is over.</p>
+                <p><a href="../../">{{(live == null ? "The live page" : "Live now: " + Html(live))}}</a> &middot; <a href="../">Past matches</a></p>
+                </main></body></html>
+                """;
+        }
+
         private static void Redirect(HttpListenerResponse response, string location)
         {
             // Relative on purpose: the page is served behind the NAS's proxy, which may add a path prefix.
@@ -1560,7 +1655,22 @@ namespace Abra.LiveHost
             string sub = rest[(slash + 1)..];
             if (sub is "" or "index.html")
             {
-                if (!File.Exists(PastFile(id))) { NotFound(response); return; }
+                bool onPage;
+                string? live = null;
+                UnfinishedMatch? unfinished = null;
+                lock (_gate)
+                {
+                    onPage = id == _matchId && _table != null && !IsFinished(_table);
+                    if (_table != null && _mode == LiveMode.Live) live = $"{_table["home"]} v {_table["away"]}";
+                    if (!onPage && !File.Exists(PastFile(id))) ReadUnfinished().TryGetValue(id, out unfinished);
+                }
+                if (onPage) { Redirect(response, "../../"); return; }
+                if (!File.Exists(PastFile(id)))
+                {
+                    if (unfinished == null) response.StatusCode = 404;
+                    await WriteAsync(response, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(NotHereHtml(unfinished, live))).ConfigureAwait(false);
+                    return;
+                }
                 await WriteAsync(response, "text/html; charset=utf-8", _page).ConfigureAwait(false);
                 return;
             }

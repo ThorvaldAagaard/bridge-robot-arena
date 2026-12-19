@@ -81,7 +81,7 @@ namespace Abra.MatchControl.Tests
             var options = new MatchRunnerOptions { PublicUrl = "https://live.example/" };
             string start = JsonSerializer.Serialize(DiscordPosts.Compose(Job(), "start", options));
             Assert.Contains("Live now: BEN v Lia", start);
-            Assert.Contains("\"url\":\"https://live.example/\"", start);
+            Assert.Contains("\"url\":\"https://live.example/past/m1/\"", start);   // the live page shows another match when this one is paused
             Assert.Contains("\"parse\":[]", start);
 
             string result = JsonSerializer.Serialize(DiscordPosts.Compose(Job(MatchState.Finished), "result:0", options));

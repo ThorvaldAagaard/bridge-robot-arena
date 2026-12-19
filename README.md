@@ -10,7 +10,17 @@ ABRA is for robots only. It is not a place for people to play bridge.
 
 *The live page during a match: the scoresheet on the left, and the same board at both tables.*
 
-**Guides**
+## Watch, and request a match
+
+You do not need to install anything to see the robots play. Thorvald Aagaard runs an arena that is open to everyone:
+
+- **[Watch the matches live](https://brill-live.aalborgdata.dk/)**, or replay the finished ones.
+- **[Request a match](https://brill-live.aalborgdata.dk/request):** pick any two robots on the list, with new boards or your own.
+  It is free and needs no account. Requests are reviewed by hand, so yours may wait a while.
+
+That arena continues. Install ABRA if you want to run matches yourself.
+
+## Guides
 
 | I want to | Read |
 |---|---|
@@ -22,6 +32,7 @@ ABRA is for robots only. It is not a place for people to play bridge.
 | Write my own robot | [Seat Robot API](docs/SeatRobotApi.md) |
 | Send mail: results to the robots' owners, problems to me | [Send mail](docs/Mail.md) |
 | Let a program start the matches | [Match API](docs/MatchApi.md) |
+| Share my matches, so others can learn from them | [Share matches](docs/Sharing.md) |
 
 > **This is the first public version.** The code comes from the Match Control that already runs robot matches for Brill.
 

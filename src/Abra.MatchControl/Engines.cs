@@ -287,6 +287,9 @@ namespace Abra.MatchControl
             // nearest card any robot plays.
             string theirRobot = theirChosen == null ? Robot(opponent)
                 : reading?.Robot ?? CardAlignment.RobotFor(theirCard).Robot ?? Robot(opponent);
+            // The opponents' own default carding, where this engine lists it: they lead by it, not by the robot they are read as.
+            string? theirCarding = theirChosen == null && reads is { Players: false, Cardings: { } readable } && engine.Kind != "brill"
+                                   && OwnDefault(opponent, theirCard) is { } theirDefault ? SeatApiCardNames.Advertised(theirDefault, readable) : null;
             var a = new List<string> { $"--{side}-kind", engine.Kind, $"--{side}-name", TeamName(side, engine, opponent, card, opponentCard),$"--{side}", engine.Url };
             // Brill reads the team with the card's system where it has one (SeatApiSystems), else the engine's own.
             if (ReadWith(engine, chosen) is { Length: > 0 } system) a.AddRange(new[] { $"--{side}-system", system });
@@ -325,7 +328,7 @@ namespace Abra.MatchControl
                     if ((theirChosen == null ? BenReadName(opponent) : reading?.Told ?? OpponentCards.BenReadName(theirRobot, theirRobot)) is { } benCard)
                     {
                         Param(a, side, "theirSystem", benCard);
-                        Param(a, side, "theirCarding", benCard);
+                        Param(a, side, "theirCarding", theirCarding ?? benCard);
                     }
                     break;
                 case "robobridge":
@@ -381,9 +384,16 @@ namespace Abra.MatchControl
             // told that default as ourSystem, so every request says which card it plays. Only its own requests change;
             // the opponents are still told the shared name (--*-shared-system), which robots that do not know MortyAI read.
             // Never for a Brill-kind team: it is sent nsSystem/ewSystem (--*-system), and ourSystem beside them is a 400.
-            if (engine.Kind != "brill" && chosen == null && AdvertisedDefault(engine) is { } stated && !SeatApiCardNames.Same(stated, own)
+            if (chosen == null && OwnDefault(engine, own) is { } stated
                 && !HasParam(a, "ourSystem") && engine.Params?.Keys.Any(k => k.Equals("ourSystem", StringComparison.OrdinalIgnoreCase)) != true)
+            {
                 Param(a, side, "ourSystem", stated);
+                // And the carding of that card, where it lists it: CardBot on CardBot-RL was told to lead as BEN. Not a
+                // parameter, which the server's own preferred carding could not replace.
+                if (reads?.Cardings is { } cardings && SeatApiCardNames.Advertised(stated, cardings) is { } itsCarding)
+                    a.AddRange(new[] { $"--{side}-own-carding", itsCarding });
+            }
+            if (theirCarding != null && !HasParam(a, "theirCarding")) a.AddRange(new[] { $"--{side}-reads-carding", theirCarding });
             // The engine's own extra parameters (engines.json "params"), e.g. one side of a play-setting A/B.
             if (engine.Params != null)
                 foreach (var kv in engine.Params)
@@ -400,6 +410,13 @@ namespace Abra.MatchControl
             if (chosen != null) a.Add($"--{side}-card-chosen");
             return a;
         }
+
+        /// <summary>
+        /// The default card the engine's own GET / states, when that is not <paramref name="shared"/>, the name its opponents
+        /// are told. Null for a Brill-kind team, which is told its system in its own way.
+        /// </summary>
+        private static string? OwnDefault(EngineDef engine, string shared)
+            => engine.Kind != "brill" && AdvertisedDefault(engine) is { } stated && !SeatApiCardNames.Same(stated, shared) ? stated : null;
 
         private static void Param(List<string> a, string side, string key, string value) => a.AddRange(new[] { $"--{side}-param", $"{key}={value}" });
 

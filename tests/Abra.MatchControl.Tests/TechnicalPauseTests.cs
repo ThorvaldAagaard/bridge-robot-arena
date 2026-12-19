@@ -81,6 +81,27 @@ namespace Abra.MatchControl.Tests
             Assert.Equal(new[] { "a@example.com", "b@example.com" }, RequestMailer.OwnerRecipients("Two People", new[] { "a@example.com", "b@example.com" }));
         }
 
+        private static EngineDef Owned(string name, string? emails)
+            => new() { Name = name, Kind = "seatapi", System = "SAYC", Url = "http://h:1", OwnerEmail = emails };
+
+        /// <summary>A robot with two owners' addresses got a result mail for each, besides the other robot's (2026-12-17).</summary>
+        [Fact]
+        public void Each_robot_gets_one_result_mail_to_all_its_owners()
+        {
+            var mails = RequestMailer.OwnerMails(new[] { Owned("Two", "a@example.com, b@example.com"), Owned("One", "c@example.com") });
+            Assert.Equal(2, mails.Count);
+            Assert.Equal(new[] { "a@example.com", "b@example.com" }, mails.Single(m => m.Owned.Single().Name == "Two").Addresses);
+            Assert.Equal(new[] { "c@example.com" }, mails.Single(m => m.Owned.Single().Name == "One").Addresses);
+        }
+
+        [Fact]
+        public void An_address_that_owns_both_robots_gets_one_mail()
+        {
+            var mails = RequestMailer.OwnerMails(new[] { Owned("Home", "a@example.com"), Owned("Away", "a@example.com"), Owned("None", null) });
+            var mail = Assert.Single(mails);
+            Assert.Equal(new[] { "Home", "Away" }, mail.Owned.Select(e => e.Name));
+        }
+
         [Fact]
         public void The_mail_waits_until_the_run_of_pauses_has_lasted_the_grace()
         {

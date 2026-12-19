@@ -1,0 +1,82 @@
+{
+  "system": "Redoublet-Clubspeler",
+  "robots": [
+    "Redoublet"
+  ],
+  "cards": [
+    "Redoublet-Clubspeler"
+  ],
+  "nearest": {
+    "Redoublet-Clubspeler": [
+      "SAYC"
+    ]
+  },
+  "source": "The robot's own description, 2026-12-18: Clubspeler, the five-card-major system of the Dutch bridge federation",
+  "leads": {
+    "laterLengthFrom": null,
+    "notrump": {
+      "fromAK": null,
+      "fromDoubleton": "top",
+      "fromFiveSmall": "top",
+      "fromFourSmall": "top",
+      "fromHxx": "lowest",
+      "fromThreeSmall": "top",
+      "length": "lowest",
+      "secondFromNothing": false,
+      "touchingHonours": "top"
+    },
+    "suit": {
+      "fromAK": "ace",
+      "fromDoubleton": "top",
+      "fromFiveSmall": "top",
+      "fromFourSmall": "top",
+      "fromHxx": "lowest",
+      "fromThreeSmall": "top",
+      "length": "lowest",
+      "secondFromNothing": false,
+      "touchingHonours": "top"
+    }
+  },
+  "signals": {
+    "attitude": "highEncourages",
+    "count": null,
+    "discards": {
+      "notrump": "none",
+      "suit": "none"
+    },
+    "fosterEcho": {
+      "notrump": false,
+      "suit": false
+    },
+    "oddEvenDiscards": {
+      "notrump": false,
+      "suit": false
+    },
+    "onDeclarersLead": {
+      "notrump": "none",
+      "suit": "none"
+    },
+    "onPartnersLead": {
+      "notrump": "attitude",
+      "suit": "attitude"
+    },
+    "other": "Attitude on partner's lead, high encourages (NBB 'hoog is aan'). Solidity signal: under partner's honour lead, the top of our own honour sequence shows it. Suit preference by the rank of the card led for partner to ruff. No count signal, no discard signal.",
+    "smithEcho": {
+      "notrump": false,
+      "suit": false
+    },
+    "suitPreferenceWhenGivingRuff": true,
+    "trumpSignal": "none",
+    "trumpSuitPreference": false
+  },
+  "reads": {
+    "attitude": true,
+    "count": false,
+    "honourLeads": true,
+    "lengthLeads": true
+  },
+  "notes": [
+    "Leads: top of a sequence, also an internal one (J from KJT, Q from AQJ); A from AK; against a suit the A from a suit with the ace but not the king; from an honour without a sequence the lowest card; from small cards the top.",
+    "Against notrump, from a four-card or longer suit headed by only two touching honours (AKxx, KQxx) the lowest card: fromAK is therefore left open."
+  ]
+}

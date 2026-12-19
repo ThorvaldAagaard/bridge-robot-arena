@@ -73,11 +73,13 @@ Everything is in the folder `data`, beside `docker-compose.yml`. Copy that folde
 | `engines.json`, `engines.edits.json` | The robots, and what was changed or added on the page **Robots** |
 | `jobs.json`, `events.json` | The matches and the tournaments |
 | `matches/` | A folder for each match, with its PBN, log and analysis |
+| `shared-matches.json` | Which matches have been [shared](Sharing.md) |
 
 | In `data/live-host` | |
 |---|---|
 | `past/` | The past matches on the public page |
 | `requests.json` | Matches that visitors have asked for |
+| `shared/` | Matches that other arenas have [shared](Sharing.md) with this one |
 
 ## Who can reach what
 

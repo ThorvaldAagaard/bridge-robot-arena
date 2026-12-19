@@ -1,0 +1,55 @@
+using Abra.SeatMatch;
+using SeatApi;
+
+namespace Abra.SeatMatch.Tests
+{
+    /// <summary>A robot read as another robot (CardBot as BEN) is told its own carding, unless its server prefers one.</summary>
+    public class CardingTests
+    {
+        private static readonly TeamSpec CardBot = new()
+        {
+            Name = "CardBot", Kind = SeatRobotKind.SeatApi, BaseUrl = "http://c", ExtraQueryParams = new[] { "ourSystem=CardBot-RL" },
+            SharedSystem = "BEN-21GF", SharedCarding = "BEN-21GF", OwnCarding = "CardBot-RL",
+        };
+        private static readonly TeamSpec Brill = new() { Name = "Brill", Kind = SeatRobotKind.BrillService, BaseUrl = "http://b", SharedSystem = "Brill-21GF" };
+        private static readonly TeamSpec Other = new()
+        {
+            Name = "Other", Kind = SeatRobotKind.SeatApi, BaseUrl = "http://o", SharedSystem = "SAYC", ReadsOpponentsAsCarding = "CardBot-RL",
+        };
+
+        private static SeatApiCapabilities Caps(params (string Key, string Value)[] preferred) => new(
+            new[] { "CardBot-RL", "BEN-21GF" }, new[] { "BEN-21GF", "Brill-21GF", "SAYC" }, new[] { "CardBot-RL", "BEN-21GF", "SAYC" },
+            new Dictionary<string, string> { ["ourSystem"] = "CardBot-RL" })
+        { Preferred = preferred.ToDictionary(p => p.Key, p => p.Value) };
+
+        [Fact]
+        public void The_request_and_the_shown_card_carry_its_own_card()
+        {
+            var request = Program.DescribeRequest(CardBot, Brill, CardBot.BaseUrl, Caps());
+            Assert.Contains("ourSystem=CardBot-RL", request.Sent);
+            Assert.Contains("ourCarding=CardBot-RL", request.Sent);
+            Assert.DoesNotContain("ourCarding=BEN-21GF", request.Sent);
+            // The live page shows Plays; the opponents are told SharedSystem.
+            Assert.Equal("CardBot-RL", Program.CardsOf(CardBot, Brill, new[] { (CardBot.BaseUrl, request) }).Plays.Card);
+        }
+
+        [Fact]
+        public void The_opponents_are_told_the_carding_it_leads_by()
+        {
+            var sent = Program.DescribeRequest(Other, CardBot, Other.BaseUrl, Caps()).Sent;
+            Assert.Contains("theirSystem=BEN-21GF", sent);
+            Assert.Contains("theirCarding=CardBot-RL", sent);
+        }
+
+        [Fact]
+        public async Task A_carding_its_server_prefers_replaces_it_on_both_sides()
+        {
+            // CardBot's BEN-21GF system is what Brill reads the name as, so Brill can read the carding.
+            var team = CardBot with { SystemName = SeatApiSystems.SystemFor("BEN-21GF")! };
+            var after = await SessionPreferences.ApplyOneAsync(team, Brill, Caps(("ourCarding", "BEN-21GF")), CancellationToken.None);
+            Assert.Equal("BEN-21GF", after.OurCarding);
+            Assert.Null(SessionPreferences.ForgetOldCarding(Other, null, team, after).ReadsOpponentsAsCarding);
+            Assert.Equal("CardBot-RL", SessionPreferences.ForgetOldCarding(Other, null, team, team).ReadsOpponentsAsCarding);
+        }
+    }
+}
