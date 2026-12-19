@@ -74,7 +74,7 @@ namespace Abra.LiveHost.Tests
                 using var http = new HttpClient();
                 async Task<HttpStatusCode> Post(string body) => (await http.PostAsync($"http://localhost:{port}/api/shared-matches", new StringContent(body, Encoding.UTF8, "text/plain"))).StatusCode;
                 Assert.Equal(on ? HttpStatusCode.Created : HttpStatusCode.MethodNotAllowed, await Post(Pbn()));
-                if (on) Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await Post(new string('x', Abra.Shared.SharedMatch.MaxBytes + 1)));
+                if (on) Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await Post(new string('x', Abra.Shared.SharedMatch.MaxBytes * 2)));
                 Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync($"http://localhost:{port}/api/shared-matches")).StatusCode);
             }
         }

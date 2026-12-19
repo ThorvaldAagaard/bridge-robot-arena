@@ -886,7 +886,6 @@ namespace Abra.LiveHost
             if (post && path == "/api/request")
             {
                 // The PBN travels as JSON text: a little more than the file, never twice it.
-                if (request.ContentLength64 > MatchRequests.MaxPbnBytes * 2 + 64 * 1024) { await Answer(response, 413, "The file is too large."); return true; }
                 string? body = await ReadBodyAsync(request, MatchRequests.MaxPbnBytes * 2 + 64 * 1024).ConfigureAwait(false);
                 if (body == null) { await Answer(response, 413, "The file is too large."); return true; }
                 MatchRequests.Submission? submission;
@@ -910,8 +909,7 @@ namespace Abra.LiveHost
             if (post && path == "/api/shared-matches" && _shared.Enabled)
             {
                 if (!_shared.Admit(ClientAddress(request), DateTime.UtcNow)) { await Answer(response, 429, "That is enough matches for now. Try again in an hour."); return true; }
-                string? pbn = request.ContentLength64 > Abra.Shared.SharedMatch.MaxBytes ? null
-                    : await ReadBodyAsync(request, Abra.Shared.SharedMatch.MaxBytes).ConfigureAwait(false);
+                string? pbn = await ReadBodyAsync(request, Abra.Shared.SharedMatch.MaxBytes).ConfigureAwait(false);
                 if (pbn == null) { await Answer(response, 413, "The match is too large."); return true; }
                 var (taken, text) = _shared.Take(pbn, DateTime.UtcNow);
                 await Answer(response, taken, text);
@@ -959,17 +957,24 @@ namespace Abra.LiveHost
             return await reader.ReadToEndAsync().ConfigureAwait(false);
         }
 
-        /// <summary>The body as text, or null when it is longer than <paramref name="maxBytes"/>, whatever length it claims.</summary>
+        /// <summary>
+        /// The body as text, or null when it is longer than <paramref name="maxBytes"/>, whatever length it claims. A body that is
+        /// somewhat too long is still read to its end, and not kept: on Linux an answer sent before that breaks the connection,
+        /// and the sender never sees it.
+        /// </summary>
         private static async Task<string?> ReadBodyAsync(HttpListenerRequest request, long maxBytes)
         {
             using var body = new MemoryStream();
             var buffer = new byte[81920];
+            long read = 0, most = maxBytes * 4;
+            if (request.ContentLength64 > most) return null;
             for (int n; (n = await request.InputStream.ReadAsync(buffer).ConfigureAwait(false)) > 0;)
             {
-                if (body.Length + n > maxBytes) return null;
-                body.Write(buffer, 0, n);
+                read += n;
+                if (read > most) return null;
+                if (read <= maxBytes) body.Write(buffer, 0, n);
             }
-            return Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length);
+            return read > maxBytes ? null : Encoding.UTF8.GetString(body.GetBuffer(), 0, (int)body.Length);
         }
 
         private static Task Answer(HttpListenerResponse response, int status, string text)
