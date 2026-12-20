@@ -630,7 +630,7 @@ app.MapPost("/api/played-matches", async (HttpRequest request, MatchRunner runne
         }
         else if (link.Length == 0) return Results.BadRequest("Choose a file, or paste a link from BBO's Vugraph archive.");
         else if (PlayedMatches.BboFile(link) is { } address)
-            (bytes, name) = (await PlayedMatches.FetchAsync(factory.CreateClient("bbo"), address, ct), $"BBO Vugraph {address[(address.LastIndexOf('=') + 1)..]}");
+            (bytes, name) = (await PlayedMatches.FetchAsync(factory.CreateClient("bbo"), address, app.Logger, ct), $"BBO Vugraph {address[(address.LastIndexOf('=') + 1)..]}");
         else return Results.BadRequest("That is not a link to a match in BBO's Vugraph archive.");
         var match = Abra.Pbn.PlayedMatch.Read(Abra.Pbn.PlayedMatch.Decode(bytes));
         int pace = int.TryParse(form["pace"], out int p) ? Math.Clamp(p, 0, 10000) : 2000;

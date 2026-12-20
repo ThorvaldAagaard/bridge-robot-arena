@@ -1204,7 +1204,7 @@ namespace Abra.LiveHost
             lock (_gate)
             {
                 var entry = _past.FirstOrDefault(p => p.Id == id);
-                if (entry == null || ReadPast(id) is not { } file) return null;
+                if (entry == null || entry.Recorded == true || ReadPast(id) is not { } file) return null;
                 if (file["pbnText"] is not JsonValue v || !v.TryGetValue(out string? pbn) || string.IsNullOrEmpty(pbn)) return null;
                 string pbnName = file["pbnName"] is JsonValue n && n.TryGetValue(out string? fileName) && !string.IsNullOrEmpty(fileName)
                     ? fileName : $"{RobotName(entry.Home)}-vs-{RobotName(entry.Away)}.pbn";
@@ -1347,6 +1347,9 @@ namespace Abra.LiveHost
             /// <summary>The match's PBN is filed with it (<c>/past/&lt;id&gt;/match.pbn</c>). Null on an index line written
             /// before this was recorded; <see cref="LoadPastIndex"/> fills it in from the match's file.</summary>
             public bool? HasPbn { get; set; }
+            /// <summary>Shown from a file, as a match from BBO Vugraph: its teams are not robots, so it cannot be asked for
+            /// again. Null on an older index line: it was not.</summary>
+            public bool? Recorded { get; set; }
         }
 
         private static readonly System.Text.RegularExpressions.Regex PastId =
@@ -1371,14 +1374,17 @@ namespace Abra.LiveHost
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { Log($"Could not read the past matches: {ex.Message}"); }
 
-            // Index lines from before HasPbn was recorded: look in each match's file once and write the answer back.
+            // Index lines from before HasPbn and Recorded were kept: look in each match's file once and write the answer back.
+            // Not in the older ones for Recorded: no match was shown from a file then, and a thousand files take half a minute.
+            long firstRecorded = new DateTimeOffset(2026, 12, 19, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
             bool backfilled = false;
-            foreach (var p in _past.Where(p => p.HasPbn == null))
+            foreach (var p in _past.Where(p => p.HasPbn == null || (p.Recorded == null && p.FinishedAt >= firstRecorded)))
             {
                 try
                 {
-                    p.HasPbn = File.Exists(PastFile(p.Id))
-                        && JsonNode.Parse(File.ReadAllText(PastFile(p.Id)))?["pbnText"] is JsonValue v && v.TryGetValue(out string? _);
+                    var file = File.Exists(PastFile(p.Id)) ? JsonNode.Parse(File.ReadAllText(PastFile(p.Id))) : null;
+                    p.HasPbn = file?["pbnText"] is JsonValue v && v.TryGetValue(out string? _);
+                    p.Recorded = IsRecorded(file?["state"]);
                     backfilled = true;
                 }
                 catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { Log($"Could not read past match {p.Id}: {ex.Message}"); }
@@ -1389,6 +1395,8 @@ namespace Abra.LiveHost
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Could not update the past matches index: {ex.Message}"); }
             }
         }
+
+        private static bool IsRecorded(JsonNode? state) => state?["recorded"] is JsonValue v && v.TryGetValue(out bool recorded) && recorded;
 
         private static double Num(JsonNode? n) => n is JsonValue v && v.TryGetValue(out double d) ? d : 0;
 
@@ -1526,6 +1534,7 @@ namespace Abra.LiveHost
                 Boards = boards,
                 FinishedAt = finishedAt,
                 HasPbn = pbnText != null,
+                Recorded = IsRecorded(table),
             };
             try
             {
@@ -1748,6 +1757,11 @@ namespace Abra.LiveHost
                   .empty { color: var(--muted); padding: 24px; text-align: center; }
                   .filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; color: var(--muted); }
                   .filter select { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+                  .stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+                  .stats[hidden] { display: none; }
+                  .stats div { font-size: 13px; color: var(--muted); }
+                  .stats b { display: block; font-size: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
+                  .stats .note { flex-basis: 100%; }
                   th.pbn, td.pbn { text-align: center; white-space: nowrap; }
                   a.dl { display: inline-block; padding: 3px 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--act); text-decoration: none; font-size: 13px; }
                   a.dl:hover { background: #1d3d2c; }
@@ -1763,17 +1777,20 @@ namespace Abra.LiveHost
             }
             else
             {
-                // The robot filter: every team name, with a self-match's " (home)"/" (away)" taken off.
-                var robots = list.SelectMany(p => new[] { RobotName(p.Home), RobotName(p.Away) })
+                // The robot filter: every robot's name, with a self-match's " (home)"/" (away)" taken off. The second robot's
+                // choices depend on the first, so the page makes them.
+                var played = list.Where(p => p.Recorded != true).ToList();
+                var robots = played.SelectMany(p => new[] { RobotName(p.Home), RobotName(p.Away) })
                                  .Where(r => r.Length > 0)
                                  .GroupBy(r => r, StringComparer.OrdinalIgnoreCase)
-                                 .Select(g => (Name: g.Key, Count: list.Count(p => string.Equals(RobotName(p.Home), g.Key, StringComparison.OrdinalIgnoreCase)
+                                 .Select(g => (Name: g.Key, Count: played.Count(p => string.Equals(RobotName(p.Home), g.Key, StringComparison.OrdinalIgnoreCase)
                                                                                || string.Equals(RobotName(p.Away), g.Key, StringComparison.OrdinalIgnoreCase))))
                                  .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
                 sb.Append("<div class=\"filter\"><label for=\"robot\">Robot</label> <select id=\"robot\"><option value=\"\">All robots</option>");
                 foreach (var (name, count) in robots)
                     sb.Append($"<option value=\"{Html(name)}\">{Html(name)} ({count})</option>");
-                sb.Append($"</select> <span id=\"shown\">{list.Count} matches</span></div>");
+                sb.Append("</select> <label for=\"against\">against</label> <select id=\"against\" disabled><option value=\"\">Any robot</option>");
+                sb.Append($"</select> <span id=\"shown\">{list.Count} matches</span></div><div id=\"stats\" class=\"stats\" hidden></div>");
 
                 sb.Append("<table><thead><tr><th>Finished</th><th>Match</th><th class=\"num\">Result</th><th class=\"num boards\">Boards</th><th class=\"pbn\">PBN / replay</th></tr></thead><tbody>");
                 foreach (var p in list)
@@ -1789,8 +1806,9 @@ namespace Abra.LiveHost
                     string pbn = p.HasPbn == false
                         ? "<td class=\"pbn\"></td>"
                         : $"<td class=\"pbn\"><a class=\"dl\" href=\"{href}match.pbn\" download title=\"Download the match's PBN\">&#x2B73; PBN</a> "
-                          + $"<a class=\"dl\" href=\"../request?replay={Uri.EscapeDataString(p.Id)}\" title=\"Ask for this match to be played again: the same robots and boards\">&#x21BB; Replay</a></td>";
-                    sb.Append($"<tr data-href=\"{href}\" data-home=\"{Html(RobotName(p.Home))}\" data-away=\"{Html(RobotName(p.Away))}\"><td class=\"when\" data-ms=\"{p.FinishedAt}\"></td>")
+                          + (p.Recorded == true ? "</td>" :
+                             $"<a class=\"dl\" href=\"../request?replay={Uri.EscapeDataString(p.Id)}\" title=\"Ask for this match to be played again: the same robots and boards\">&#x21BB; Replay</a></td>");
+                    sb.Append($"<tr data-href=\"{href}\" data-home=\"{Robot(p, p.Home)}\" data-away=\"{Robot(p, p.Away)}\" data-boards=\"{p.Boards}\"{Imps(p)}><td class=\"when\" data-ms=\"{p.FinishedAt}\"></td>")
                       .Append($"<td class=\"match\"><a href=\"{href}\"><span class=\"h\">{Html(p.Home)}</span> vs <span class=\"a\">{Html(p.Away)}</span></a>{status}{title}</td>")
                       .Append($"<td class=\"num\">{result}</td><td class=\"num boards\">{p.Boards}</td>{pbn}</tr>");
                 }
@@ -1806,35 +1824,107 @@ namespace Abra.LiveHost
                   const tr = e.target.closest("tr[data-href]");
                   if (tr && !e.target.closest("a")) location.href = tr.dataset.href;
                 });
-                // Robot filter, kept in ?robot= so a filtered list can be linked.
-                const pick = document.getElementById("robot");
+                // Robot filter: the matches of one robot, or of two against each other. Kept in ?robot= and &against=, so a
+                // filtered list can be linked.
+                const pick = document.getElementById("robot"), against = document.getElementById("against");
                 if (pick) {
                   const rows = [...document.querySelectorAll("tbody tr[data-href]")];
                   const shown = document.getElementById("shown");
-                  const apply = () => {
-                    const r = pick.value.toLowerCase();
-                    let n = 0;
-                    for (const tr of rows) {
-                      const on = !r || tr.dataset.home.toLowerCase() === r || tr.dataset.away.toLowerCase() === r;
-                      tr.hidden = !on;
-                      if (on) n++;
+                  // The other robot in this match, or null when r is not in it. A robot that met itself is its own opponent.
+                  const opponent = (tr, r) => tr.dataset.home.toLowerCase() === r ? tr.dataset.away
+                                            : tr.dataset.away.toLowerCase() === r ? tr.dataset.home : null;
+                  const choose = (select, name) => {
+                    const o = [...select.options].find(o => o.value.toLowerCase() === (name || "").toLowerCase());
+                    select.value = o ? o.value : "";
+                  };
+                  // Only the robots the first one has met, with the number of matches.
+                  const fillAgainst = name => {
+                    const r = pick.value.toLowerCase(), met = new Map();
+                    for (const tr of r ? rows : []) {
+                      const other = opponent(tr, r);
+                      if (!other) continue;
+                      const m = met.get(other.toLowerCase()) || { name: other, n: 0 };
+                      m.n++;
+                      met.set(other.toLowerCase(), m);
                     }
+                    against.length = 1;
+                    for (const m of [...met.values()].sort((a, b) => a.name.localeCompare(b.name)))
+                      against.add(new Option(`${m.name} (${m.n})`, m.name));
+                    against.disabled = !r;
+                    choose(against, name);
+                  };
+                  // The chosen robot's results in the matches shown, seen from its side. A match against itself, or one without
+                  // IMPs (a single table), has no winner and is left out of everything but the number of matches and boards.
+                  const stats = document.getElementById("stats");
+                  const showStats = (r, on) => {
+                    stats.replaceChildren();
+                    stats.hidden = !r || !on.length;
+                    if (stats.hidden) return;
+                    let all = 0, boards = 0, won = 0, drawn = 0, lost = 0, own = 0, other = 0;
+                    for (const tr of on) {
+                      const d = tr.dataset, home = d.home.toLowerCase() === r;
+                      all += +d.boards;
+                      if (d.homeImps === undefined || d.home.toLowerCase() === d.away.toLowerCase()) continue;
+                      const a = +(home ? d.homeImps : d.awayImps), b = +(home ? d.awayImps : d.homeImps);
+                      boards += +d.boards; own += a; other += b;
+                      if (a > b) won++; else if (a < b) lost++; else drawn++;
+                    }
+                    const add = (value, label) => {
+                      const div = document.createElement("div"), b = document.createElement("b");
+                      b.textContent = value;
+                      div.append(b, label);
+                      stats.append(div);
+                    };
+                    const signed = (x, digits) => {
+                      const t = Math.abs(x).toFixed(digits);
+                      return (+t === 0 ? "" : x > 0 ? "+" : "\u2212") + t;
+                    };
+                    const plain = x => String(Math.round(x * 100) / 100);
+                    const counted = won + drawn + lost;
+                    add(on.length, "Matches");
+                    add(all, "Boards");
+                    if (!counted) return;
+                    add(`${won} \u2013 ${drawn} \u2013 ${lost}`, "Won \u2013 drawn \u2013 lost");
+                    add(`${plain(own)} \u2013 ${plain(other)}`, "IMPs for \u2013 against");
+                    if (boards) add(signed((own - other) / boards, 2), "Average IMPs per board");
+                    add(signed((own - other) / counted, 1), "Average IMPs per match");
+                    if (counted < on.length) {
+                      const note = document.createElement("div"), n = on.length - counted;
+                      note.className = "note";
+                      note.textContent = `${n} ${n === 1 ? "match" : "matches"} against itself or without IMPs not counted in the results.`;
+                      stats.append(note);
+                    }
+                  };
+                  const apply = () => {
+                    const r = pick.value.toLowerCase(), v = against.value.toLowerCase();
+                    const list = [];
+                    for (const tr of rows) {
+                      const other = r ? opponent(tr, r) : "";
+                      const on = !r || (other !== null && (!v || other.toLowerCase() === v));
+                      tr.hidden = !on;
+                      if (on) list.push(tr);
+                    }
+                    const n = list.length;
+                    showStats(r, list);
                     shown.textContent = n + (n === 1 ? " match" : " matches");
                     const u = new URL(location.href);
-                    if (pick.value) u.searchParams.set("robot", pick.value); else u.searchParams.delete("robot");
+                    for (const [key, select] of [["robot", pick], ["against", against]])
+                      if (select.value) u.searchParams.set(key, select.value); else u.searchParams.delete(key);
                     history.replaceState(null, "", u);
                   };
-                  const want = new URLSearchParams(location.search).get("robot");
-                  if (want) {
-                    const opt = [...pick.options].find(o => o.value.toLowerCase() === want.toLowerCase());
-                    if (opt) pick.value = opt.value;
-                  }
-                  pick.addEventListener("change", apply);
+                  const want = new URLSearchParams(location.search);
+                  choose(pick, want.get("robot"));
+                  fillAgainst(want.get("against"));
+                  pick.addEventListener("change", () => { fillAgainst(against.value); apply(); });
+                  against.addEventListener("change", apply);
                   apply();
                 }
                 </script></body></html>
                 """);
             return sb.ToString();
+
+            static string Robot(PastMatch p, string team) => p.Recorded == true ? "" : Html(RobotName(team));
+            static string Imps(PastMatch p) => p.Duplicate ? $" data-home-imps=\"{ImpText(p.HomeImps)}\" data-away-imps=\"{ImpText(p.AwayImps)}\"" : "";
         }
 
         private static readonly System.Text.RegularExpressions.Regex SelfMatchSide =

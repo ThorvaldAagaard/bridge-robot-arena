@@ -325,6 +325,9 @@ Do you already have a proxy with `https`, for example on a NAS? Then send one na
 Everything is in the `data` folder: the robot list, every match with its PBN file, and the past matches on the live page.
 It is not inside the containers, so it stays when you update or reinstall. To make a backup, copy the folder.
 
+On the live page, **Past matches** lists them all. Choose one robot, or two to see their matches against each other. Above the
+list you then see the first robot's results: boards, matches won, drawn and lost, and the average IMPs per board.
+
 To take a match off the live page's list, open **Past matches** in Match Control and press **Delete**. The match and its PBN
 file stay in Match Control's own list.
 

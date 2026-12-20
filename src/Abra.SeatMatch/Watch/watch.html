@@ -587,7 +587,9 @@
   body.mobile .team { flex-wrap: nowrap; gap: 6px; min-width: 0; }
   body.mobile .team .nm { min-width: 0; }
   body.mobile .team .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.mobile .team .ver { display: none; }
+  /* The build only: the card the team plays has the same class and stays, as it is not in the name. */
+  body.mobile .team .ver:not(.card) { display: none; }
+  body.mobile .team .ver.card { font-size: 11px; max-width: 100%; }
   body.mobile .team .imps { flex-shrink: 0; }
   body.mobile .co:empty { display: none; }
   body.mobile .mid .board, body.mobile .mid .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

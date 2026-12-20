@@ -26,26 +26,52 @@ namespace Abra.MatchControl
             return id.Success ? Bbo + id.Groups[1].Value : null;
         }
 
-        /// <summary>Downloads a BBO Vugraph file.</summary>
+        /// <summary>The waits before BBO is asked again: a short failure on the network is usually over in seconds.</summary>
+        private static readonly TimeSpan[] Waits = [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
+
+        /// <summary>
+        /// Downloads a BBO Vugraph file. BBO is asked again when it cannot be reached or has trouble itself (5xx), but not after
+        /// a timeout or another answer: the operator is waiting, and those seldom get better.
+        /// </summary>
         /// <exception cref="FormatException">It cannot be had; the message says why.</exception>
-        internal static async Task<byte[]> FetchAsync(HttpClient http, string address, CancellationToken ct)
+        internal static async Task<byte[]> FetchAsync(HttpClient http, string address, ILogger log, CancellationToken ct, TimeSpan[]? waits = null)
         {
-            try
+            waits ??= Waits;
+            for (int attempt = 0; ; attempt++)
             {
-                using var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode) throw new FormatException($"BBO answered HTTP {(int)response.StatusCode}.");
-                await using var from = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-                using var to = new MemoryStream();
-                var buffer = new byte[81920];
-                for (int n; (n = await from.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0;)
+                string why, message;
+                try
                 {
-                    to.Write(buffer, 0, n);
-                    if (to.Length > MaxBytes) throw new FormatException("The file is too large.");
+                    using var response = await http.GetAsync(address, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode) return await ReadAsync(response, ct).ConfigureAwait(false);
+                    why = $"HTTP {(int)response.StatusCode}";
+                    message = $"BBO answered {why}.";
+                    if ((int)response.StatusCode < 500) throw new FormatException(message);
                 }
-                return to.ToArray();
+                catch (Exception ex) when (ex is HttpRequestException or IOException)
+                {
+                    why = ex.Message;
+                    message = "ABRA cannot reach BBO. Is it connected to the internet? Try again in a minute.";
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new FormatException("BBO does not answer. Try again in a minute."); }
+                bool last = attempt >= waits.Length;
+                log.LogWarning("BBO Vugraph: {Why}; {Next}.", why, last ? "given up" : $"asked again in {waits[attempt].TotalSeconds:0} s");
+                if (last) throw new FormatException(message);
+                await Task.Delay(waits[attempt], ct).ConfigureAwait(false);
             }
-            catch (HttpRequestException ex) { throw new FormatException($"BBO does not answer: {ex.Message}"); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new FormatException("BBO does not answer."); }
+        }
+
+        private static async Task<byte[]> ReadAsync(HttpResponseMessage response, CancellationToken ct)
+        {
+            await using var from = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var to = new MemoryStream();
+            var buffer = new byte[81920];
+            for (int n; (n = await from.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0;)
+            {
+                to.Write(buffer, 0, n);
+                if (to.Length > MaxBytes) throw new FormatException("The file is too large.");
+            }
+            return to.ToArray();
         }
 
         /// <summary>The match to queue. It always goes to the live page: there is nothing else to do with it.</summary>
