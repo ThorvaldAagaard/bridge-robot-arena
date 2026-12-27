@@ -148,6 +148,21 @@
   /* ---------------------------------------------------------------- tables */
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; min-height: 0; min-width: 0; }
   main.single { grid-template-columns: minmax(0, 1fr); }
+  /* A field table's board view: the board, and beside it the field's tables on that board. */
+  main.single.with-field { grid-template-columns: minmax(0, 1fr) minmax(280px, 30%); }
+  @media (max-width: 1100px) { main.single.with-field { grid-template-columns: minmax(0, 1fr); } }
+  .field-tables { display: flex; flex-direction: column; min-height: 0; }
+  .field-tables .ft-body { overflow: auto; flex: 1; min-height: 0; }
+  table.ft-list { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.ft-list th, table.ft-list td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.08); text-align: left; vertical-align: top; }
+  table.ft-list th { color: var(--muted, #a9c2b4); font-weight: 600; font-size: 12px; }
+  table.ft-list .num { text-align: right; white-space: nowrap; }
+  table.ft-list tr.mine td { background: rgba(255, 216, 74, .12); font-weight: 600; }
+  table.ft-list .who { color: var(--muted, #a9c2b4); font-size: 12px; font-weight: 400; }
+  /* The scoresheet: a board's Field figure opens the field under it. */
+  .sheet button.ft-open { all: unset; cursor: pointer; border-bottom: 1px dotted currentColor; }
+  .sheet tr.ft-row > td { padding: 2px 0 8px; font-size: 13px; }
+  .sheet tr.ft-row table.ft-list { font-size: 13px; }
   .room {
     background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
     display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden;
@@ -1016,7 +1031,8 @@ function ddLiveRoom(room) {
 
 function roomHtml(name, room) {
   if (room) room = ddLiveRoom(room);
-  if (!room) return `<section class="room" data-room="${name}"><div class="room-head"><span class="name">${name} room</span>${soloButton(name)}</div><div class="waiting">Waiting...</div><div></div></section>`;
+  // One room (a field table, --single-room): no room to name; the heading is the board.
+  if (!room) return `<section class="room" data-room="${name}"><div class="room-head"><span class="name">${state && !state.duplicate ? "The table" : `${name} room`}</span>${soloButton(name)}</div><div class="waiting">Waiting...</div><div></div></section>`;
   // Every heading names its room's board. Rooms running apart (--independent-rooms) are on different
   // boards: there the heading adds its dealer and vulnerability too, which the header then leaves out.
   // No team: the seats name who sits where, and a team there made the heading wrap.
@@ -1024,7 +1040,7 @@ function roomHtml(name, room) {
     ? `Board ${esc(room.board)} · ${SEAT_NAME[room.dealer] || room.dealer} deals, ${vulText(room.vulnerable)}`
     : `Board ${esc(room.board)}`;
   return `<section class="room" data-room="${name}">
-    <div class="room-top"><div class="room-head"><span class="name">${name} room</span>${soloButton(name)}<span class="info">${homeLine}</span></div>${roomClocksHtml(name, room)}</div>
+    <div class="room-top"><div class="room-head"><span class="name">${state.duplicate ? `${name} room` : `Board ${esc(room.board)}`}</span>${soloButton(name)}<span class="info">${state.duplicate ? homeLine : ""}</span></div>${roomClocksHtml(name, room)}</div>
     <div class="compass">
       <div class="corner">${trickListHtml(room)}</div>
       <div class="info">${contractBoxHtml(room)}</div>
@@ -1081,18 +1097,46 @@ function pendingRowsHtml(s) {
   }).join("");
 }
 
+// A field table (SeatMatch --field-scoring): a board's figure against the field, IMPs or a percentage.
+function fieldPoints(s, p) {
+  if (p == null) return "&ndash;";
+  if (s.field.method === "mp") return `${p.toFixed(1)}%`;
+  return p > 0 ? `<span class="imp-away">+${p.toFixed(2)}</span>` : p < 0 ? `<span class="imp-home">${p.toFixed(2)}</span>` : "0.00";
+}
+function ordinal(n) {
+  const t = n % 100, u = n % 10;
+  return n + (t >= 11 && t <= 13 ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th");
+}
+// "+12.40 IMPs against the field, 5th of 38" -- or "over 3 of 8 boards" while it plays.
+function fieldLine(s) {
+  const f = s.field;
+  return `${esc(f.text)} against the field` + (f.finished ? `, ${ordinal(f.rank)} of ${f.of}`
+    : ` over ${f.played} of ${f.boards} boards${ended(s) ? " (not finished: placed only when every board is played)" : ""}`);
+}
+
+// The boards whose field is open in the scoresheet (clicking a board's Field figure), live and afterwards.
+const fieldOpen = new Set();
+
 function renderSheet() {
   const s = state;
   const t = totals(s);
   let html = s.duplicate
     ? `<tr><th>Bd</th><th class="ct">Open</th><th class="num ns room-gap">NS</th><th class="ct">Closed</th><th class="num ns">NS</th><th class="num">IMPs</th></tr>`
-    : `<tr><th>Bd</th><th class="ct">Result</th><th class="num ns">NS</th></tr>`;
+    : `<tr><th>Bd</th><th class="ct">Result</th><th class="num ns">NS</th>${s.field ? `<th class="num" title="${s.field.method === "mp" ? "Matchpoints against the field, as a percentage" : "Cross-IMPs against the field: the mean of the comparisons with every table that played all the boards"}">Field</th>` : ""}</tr>`;
   if (s.duplicate && t.carry)
     html += `<tr class="carry"><td>c/o</td><td colspan="4">Carry-over ${esc(s.home)} ${imps(s.carryHome)} &ndash; ${imps(s.carryAway)} ${esc(s.away)}</td><td class="num"></td></tr>`;
   for (const row of s.rows) {
-    if (row.void) { html += `<tr class="void" title="${esc(row.void)}">${boardCell(row.board)}<td colspan="${s.duplicate ? 5 : 2}">void</td></tr>`; continue; }
+    if (row.void) { html += `<tr class="void" title="${esc(row.void)}">${boardCell(row.board)}<td colspan="${s.duplicate ? 5 : s.field ? 3 : 2}">void</td></tr>`; continue; }
     const tr = `<tr data-board="${esc(row.board)}"${String(row.board) === viewBoard ? ` class="sel"` : ""}>`;
-    if (!s.duplicate) { html += `${tr}${boardCell(row.board)}${roomCell(row.open)}</tr>`; continue; }
+    if (!s.duplicate) {
+      const hasField = s.field && row.fieldTables && row.fieldTables.length, open = hasField && fieldOpen.has(String(row.board));
+      const cell = !s.field ? "" : hasField
+        ? `<td class="num"><button class="ft-open" data-field-board="${esc(row.board)}" title="${open ? "Hide" : "Show"} how the field played this board">${fieldPoints(s, row.field)}</button></td>`
+        : `<td class="num">${fieldPoints(s, row.field)}</td>`;
+      html += `${tr}${boardCell(row.board)}${roomCell(row.open)}${cell}</tr>`;
+      if (open) html += `<tr class="ft-row"><td colspan="4">${fieldListHtml(s, row)}</td></tr>`;
+      continue;
+    }
     const imps = row.homeImps ?? 0;
     const impHtml = imps > 0 ? `<span class="imp-home">+${imps}</span>` : imps < 0 ? `<span class="imp-away">${imps}</span>` : "&ndash;";
     html += `${tr}${boardCell(row.board)}${roomCell(row.open, true)}${roomCell(row.closed)}<td class="num">${impHtml}</td></tr>`;
@@ -1103,10 +1147,13 @@ function renderSheet() {
   if (setHtml(document.getElementById("sheet"), html) && following) wrap.scrollTop = wrap.scrollHeight;
   // The home team's colour tells it apart once the card suffix is gone (both teams may be the same robot).
   document.getElementById("sheetTitle").innerHTML = !s.home ? "Scoresheet" : s.duplicate
-    ? `Scoresheet (IMPs to <span style="color:var(--home)">${esc(bareName(s.home, s.homeCard))}</span>)` : "Results (one room)";
+    ? `Scoresheet (IMPs to <span style="color:var(--home)">${esc(bareName(s.home, s.homeCard))}</span>)`
+    : s.field ? `Results against the field (${s.field.entrants} table${s.field.entrants === 1 ? "" : "s"})` : "Results (one room)";
   if (!s.home) { document.getElementById("totHome").innerHTML = document.getElementById("totAway").innerHTML = ""; return; }
-  document.getElementById("totHome").innerHTML = `<span style="color:var(--home)">${esc(bareName(s.home, s.homeCard))}</span> ${s.duplicate ? imps(t.home) : ""}`;
-  document.getElementById("totAway").innerHTML = s.duplicate ? `${imps(t.away)} <span style="color:var(--away)">${esc(bareName(s.away, s.awayCard))}</span>` : `N/S total ${s.homeScore}`;
+  document.getElementById("totHome").innerHTML = s.field && !s.duplicate ? ""
+    : `<span style="color:var(--home)">${esc(bareName(s.home, s.homeCard))}</span> ${s.duplicate ? imps(t.home) : ""}`;
+  document.getElementById("totAway").innerHTML = s.duplicate ? `${imps(t.away)} <span style="color:var(--away)">${esc(bareName(s.away, s.awayCard))}</span>`
+    : s.field ? `<span style="color:var(--away)">${esc(bareName(s.away, s.awayCard))}</span> ${fieldLine(s)}` : `N/S total ${s.homeScore}`;
 }
 
 // The stream host's mode: live / finished / interrupted / idle. Absent on SeatMatch's own --watch page.
@@ -1168,6 +1215,7 @@ function scoreLine(s) {
   const t = totals(s);
   return s.duplicate
     ? `<span class="h">${esc(s.home)}</span> ${imps(t.home)} &ndash; ${imps(t.away)} <span class="a">${esc(s.away)}</span>`
+    : s.field ? `<span class="a">${esc(s.away)}</span> ${fieldLine(s)}`
     : `<span class="h">${esc(s.home)}</span> N/S ${s.homeScore > 0 ? "+" : ""}${s.homeScore}`;
 }
 function downloadHtml(s) {
@@ -1616,7 +1664,7 @@ function boardViewHtml(s) {
         ${waiting ? `<div class="none">Loading the boards...</div>`
           : r && r.handviewer ? `<iframe src="${esc(r.handviewer)}" title="${name} room, board ${esc(row.board)}"></iframe>` : `<div class="none">No record of this room</div>`}
       </section>`;
-    return s.duplicate ? pane("Open", row.open, false) + pane("Closed", row.closed, true) : pane("Open", row.open, true);
+    return s.duplicate ? pane("Open", row.open, false) + pane("Closed", row.closed, true) : pane("Open", row.open, true) + fieldTablesHtml(s, row);
   }
 
   ddLoad();
@@ -1658,7 +1706,73 @@ function boardViewHtml(s) {
       <div class="auction">${auctionHtml(room)}</div>
     </section>`;
   };
-  return s.duplicate ? pane("Open", row.open, false) + pane("Closed", row.closed, true) : pane("Open", row.open, true);
+  return s.duplicate ? pane("Open", row.open, false) + pane("Closed", row.closed, true) : pane("Open", row.open, true) + fieldTablesHtml(s, row);
+}
+
+// A field table's board view: the field's tables on the board, same results together, best for South's side first,
+// with this table among them and what it won or lost against each (IMPs a table, or matchpoints).
+function fieldTablesHtml(s, row) {
+  if (!s.field || !row.fieldTables || !row.fieldTables.length) return "";
+  return `<section class="room field-tables">
+    <div class="room-head"><span class="name">The field · Board ${esc(row.board)}</span>
+      <span class="info">${row.fieldTables.length} table${row.fieldTables.length === 1 ? "" : "s"}</span></div>
+    <div class="ft-body">${fieldListHtml(s, row)}</div></section>`;
+}
+
+// While a field table plays: beside the table, how the field played the board on it -- a frequency table, and once
+// this table has played the board, its own line among them (the scoresheet's row has it then).
+function liveFieldHtml(s) {
+  const fb = s.fieldBoard;
+  if (s.duplicate || !s.field || !fb || !fb.tables || !fb.tables.length) return "";
+  const played = s.rows.find(r => String(r.board) === String(fb.board) && r.fieldTables);
+  const row = played || { board: fb.board, fieldTables: fb.tables, open: null, field: null };
+  return `<section class="room field-tables">
+    <div class="room-head"><span class="name">The field · Board ${esc(fb.board)}</span>
+      <span class="info">${fb.tables.length} table${fb.tables.length === 1 ? "" : "s"}</span></div>
+    <div class="ft-body">${fieldListHtml(s, row)}</div></section>`;
+}
+
+// The field's tables on one board as a table: the board view's panel, and the scoresheet's row under a board.
+function fieldListHtml(s, row) {
+  const mp = s.field.method === "mp";
+  const groups = [];
+  for (const t of row.fieldTables) {
+    const r = t.result, key = `${r.contract ? contractHtml(r.contract) + " " + resultText(r) : "Pass"}|${r.nsScore}`;
+    let g = groups.find(x => x.key === key);
+    if (!g) groups.push(g = { key, r, versus: t.versus, names: [] });
+    g.names.push(t.entrant);
+  }
+  const mine = row.open, nsMine = mine ? mine.nsScore : 0;
+  // What each result scores against the field, as the event scored it: cross-IMPs (the mean of its comparisons with
+  // every other table) or a matchpoint percentage -- over the field's tables and this one once it has played the board.
+  const all = row.fieldTables.map(t => t.result.nsScore).concat(mine ? [nsMine] : []);
+  const scoreOf = ns => {
+    const others = all.length - 1;
+    if (others < 1) return null;
+    let t = 0;
+    for (const y of all) t += mp ? (ns > y ? 2 : ns === y ? 1 : 0) : impScale(ns - y);
+    if (mp) return Math.round(((t - 1) / (2 * others)) * 1000) / 10;   // itself counted once as a tie
+    return Math.floor(t / others * 100 + 0.5) / 100;
+  };
+  const scoreText = ns => {
+    const v = scoreOf(ns);
+    return v == null ? "" : mp ? `${v.toFixed(1)}%` : v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2);
+  };
+  const vs = v => v == null ? "" : mp ? (v === 2 ? "beaten" : v === 1 ? "tied" : "lost to")
+    : v > 0 ? `<span class="imp-away">+${v}</span>` : v < 0 ? `<span class="imp-home">${v}</span>` : "0";
+  // The names go in the tooltip: a field grows to dozens of tables, and the table stays a frequency table.
+  const line = (r, n, versus, names, isMine) => `<tr${isMine ? ` class="mine"` : ` title="${names}"`}>`
+    + `<td>${r && r.contract ? contractHtml(r.contract) + " " + resultText(r) : "Pass"}${isMine ? `<div class="who">${names}</div>` : ""}</td>`
+    + `<td class="num">${r ? r.nsScore : ""}</td><td class="num">${n}</td><td class="num">${r ? scoreText(r.nsScore) : ""}</td>${mine ? `<td class="num">${versus}</td>` : ""}</tr>`;
+  // South's side is N/S: the best N/S score first, and this table where its score falls.
+  let html = "", placed = !mine;   // no line of its own before this table has played the board
+  for (const g of groups) {
+    if (!placed && nsMine >= g.r.nsScore) { html += line(mine, "", "", `${esc(s.away)} (this table)`, true); placed = true; }
+    html += line(g.r, g.names.length, vs(g.versus), g.names.map(esc).join(", "), false);
+  }
+  if (!placed) html += line(mine, "", "", `${esc(s.away)} (this table)`, true);
+  const unknown = !mine;
+  return `<table class="ft-list"><tr><th>Result</th><th class="num">NS</th><th class="num">Tables</th><th class="num" title="What this result scores against the field: ${mp ? "its matchpoints, as a percentage" : "the mean of its IMPs against every other table"}">Score</th>${unknown ? "" : `<th class="num">${mp ? "This table" : "IMPs a table"}</th>`}</tr>${html}</table>`;
 }
 
 function stepBoard(d) {
@@ -1747,6 +1861,10 @@ function finalHtml(s) {
   if (s.duplicate) {
     verdict = t.home === t.away ? "Tied"
       : `${esc(t.home > t.away ? s.home : s.away)} ${stopped ? "leads" : "wins"} by ${imps(Math.abs(t.home - t.away))} IMP${Math.abs(t.home - t.away) === 1 ? "" : "s"}`;
+  } else if (s.field) {
+    // A table against a field: its standing is the score line; say what it was compared with.
+    verdict = `${s.field.method === "mp" ? "Matchpoints" : "Cross-IMPs"} against ${s.field.entrants} table${s.field.entrants === 1 ? "" : "s"}`
+      + `${s.field.event ? ` of ${esc(s.field.event)}` : ""} that played every board`;
   } else {
     verdict = "One room: a score total, not IMPs";
   }
@@ -1772,7 +1890,7 @@ function finalHtml(s) {
     <div class="score">${score}</div>
     <div class="verdict">${verdict}</div>
     <div class="detail">${detail}</div>
-    ${times}${lost}${s.rows.some(r => r.open && r.open.handviewer) ? `<div class="hint">Click a result in the scoresheet to see the board, both tables side by side</div>` : ""}${download}${path}
+    ${times}${lost}${s.rows.some(r => r.open && r.open.handviewer) ? `<div class="hint">${s.duplicate ? "Click a result in the scoresheet to see the board, both tables side by side" : "Click a result in the scoresheet to see the board"}</div>` : ""}${download}${path}
     ${interrupted ? "" : analysisHtml(s)}
     ${standingsHtml(s)}${eventLinkHtml(s)}${nextLine ? `<div class="next">${esc(nextLine)}</div>` : ""}
     ${notice && s.host ? "" : pastButtonHtml(s)}
@@ -1845,8 +1963,11 @@ function render() {
     el.title = build ? `Model: ${build}` : "";
   }
   const t = totals(s);
-  document.getElementById("homeImps").textContent = s.duplicate ? imps(t.home) : s.homeScore;
-  document.getElementById("awayImps").textContent = s.duplicate ? imps(t.away) : "";
+  // A field table: the entrant (away) has the score, against the field; the robots in the other three seats none.
+  document.getElementById("homeImps").textContent = s.duplicate ? imps(t.home) : s.field ? "" : s.homeScore;
+  document.getElementById("awayImps").textContent = s.duplicate ? imps(t.away)
+    : s.field ? (s.field.method === "mp" ? `${s.field.figure.toFixed(1)}%` : `${s.field.figure > 0 ? "+" : ""}${s.field.figure.toFixed(2)}`) : "";
+  document.getElementById("awayImps").title = !s.duplicate && s.field ? fieldLine(s).replace(/&ndash;/g, "-") : "";
   document.getElementById("homeCo").textContent = s.duplicate && t.carry ? `c/o ${imps(s.carryHome)}` : "";
   document.getElementById("awayCo").textContent = s.duplicate && t.carry ? `c/o ${imps(s.carryAway)}` : "";
   setTeamClock("homeClock", s.homeMs, s, mode);
@@ -1878,14 +1999,15 @@ function render() {
   document.getElementById("subLine").textContent = [recorded, phone && deal ? "" : title, deal].filter(Boolean).join(" · ");
 
   const main = document.getElementById("rooms");
-  main.className = (s.duplicate ? "" : "single") + (roomsApart(s) ? " apart" : "");
+  main.className = (s.duplicate ? "" : "single") + (roomsApart(s) ? " apart" : "")
+    + (!s.duplicate && s.field && ((viewBoard != null && ended(s)) || (s.fieldBoard && mode !== "idle")) ? " with-field" : "");
   // A match whose engines are still starting shows the event's standings instead of two empty tables.
   const between = mode === "live" && !s.finished && !anyRoom && s.event && s.home;
   const boardView = viewBoard != null && ended(s) && mode !== "idle" ? boardViewHtml(s) : null;
-  if (!boardView) viewBoard = null;
+  if (!boardView) { viewBoard = null; if (!(s.fieldBoard && !s.duplicate && mode !== "idle")) main.classList.remove("with-field"); }
   syncBoardUrl();
   const roomsChanged = setHtml(main, boardView ? boardView : between ? betweenHtml(s)
-    : (mode === "idle" ? "" : roomHtml("Open", s.rooms.Open) + (s.duplicate ? roomHtml("Closed", s.rooms.Closed) : ""))
+    : (mode === "idle" ? "" : roomHtml("Open", s.rooms.Open) + (s.duplicate ? roomHtml("Closed", s.rooms.Closed) : "") + liveFieldHtml(s))
       + finalHtml(s));
   // A long auction keeps its latest rows in view.
   if (roomsChanged) main.querySelectorAll(".bids-body, .tricks .body").forEach(el => { el.scrollTop = el.scrollHeight; });
@@ -1998,6 +2120,14 @@ document.addEventListener("click", e => { pointer = { x: e.clientX, y: e.clientY
 // A result opens the board in the BBO handviewer: once the match is over, both rooms on this page
 // (boardViewHtml); while it plays, in a window of its own. Ctrl/Shift/middle click keeps the browser's own.
 document.getElementById("sheet").addEventListener("click", e => {
+  // A board's Field figure: the field's tables on that board, opened under it or closed again.
+  const ft = e.target.closest("button[data-field-board]");
+  if (ft) {
+    const b = ft.dataset.fieldBoard;
+    if (fieldOpen.has(b)) fieldOpen.delete(b); else fieldOpen.add(b);
+    renderSheet();
+    return;
+  }
   const link = e.target.closest("a.hv");
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();

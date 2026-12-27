@@ -1,0 +1,95 @@
+{
+  "system": "Sid",
+  "robots": [
+    "Sid"
+  ],
+  "cards": [
+    "Sid",
+    "Sid-21GF"
+  ],
+  "nearest": {
+    "Sid": [
+      "GIB-BBO",
+      "21GF"
+    ],
+    "Sid-21GF": [
+      "GIB-BBO",
+      "21GF"
+    ]
+  },
+  "source": "Sid's own GET /carding, 2026-12-23: no defensive signals and no fixed lead rule; its lead card carries no rank information, so a reader takes the suit only",
+  "leads": {
+    "suit": {
+      "fromAK": null,
+      "touchingHonours": null,
+      "length": "arbitrary",
+      "secondFromNothing": null,
+      "fromDoubleton": null,
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null,
+      "spotCards": "none",
+      "honourCards": "none"
+    },
+    "notrump": {
+      "fromAK": null,
+      "touchingHonours": null,
+      "length": "arbitrary",
+      "secondFromNothing": null,
+      "fromDoubleton": null,
+      "fromThreeSmall": null,
+      "fromFourSmall": null,
+      "fromFiveSmall": null,
+      "fromHxx": null,
+      "spotCards": "none",
+      "honourCards": "none"
+    }
+  },
+  "signals": {
+    "onPartnersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "onDeclarersLead": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "discards": {
+      "suit": "none",
+      "notrump": "none"
+    },
+    "attitude": null,
+    "count": null,
+    "residualCount": null,
+    "countInTrumps": null,
+    "discourageForRuff": null,
+    "trumpSignal": "none",
+    "evenCountCard": null,
+    "signalTricks": 0,
+    "countOnKingQueenLead": false,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": false,
+    "smithEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "fosterEcho": {
+      "suit": false,
+      "notrump": false
+    },
+    "oddEvenDiscards": {
+      "suit": false,
+      "notrump": false
+    },
+    "trumpSuitPreference": false,
+    "specialCarding": false,
+    "other": "No agreed leads or signals."
+  },
+  "reads": {
+    "honourLeads": null,
+    "lengthLeads": null,
+    "attitude": false,
+    "count": false
+  }
+}

@@ -175,7 +175,8 @@ namespace Abra.MatchControl
                 var job = _runner.Find(r.JobId!);
                 if (job == null) continue;
                 if (!_sent!.TryGetValue(r.Id, out var sent)) _sent[r.Id] = sent = new();
-                string? kind = Due(job, sent, DiscordPosts.Configured);
+                // A table against a field is never on Discord (DiscordPosts.Due), so its requester is mailed the start and the result.
+                string? kind = Due(job, sent, DiscordPosts.Configured && job.EntrantSeat == null);
                 if (kind == null) continue;
                 if (kind == "finished" && job.Analysis == AnalysisState.Running) continue;   // the PBN gets its audit first
                 bool done = await SendAsync(r, job, kind, ct).ConfigureAwait(false);
@@ -344,8 +345,14 @@ namespace Abra.MatchControl
             sb.Append(who != null ? $"Hello {who},\n\n" : "Hello,\n\n");
             // The title says what the match was ("... (requested by X)", a tournament's round).
             sb.Append($"{names} has played a robot match: \"{job.Title}\".\n\n");
-            sb.Append($"  {job.Home} {job.HomeImps} - {job.AwayImps} {job.Away}   ({job.Played ?? job.Boards} boards, IMPs");
-            sb.Append(job.Void > 0 ? $", {job.Void} void)\n\n" : ")\n\n");
+            sb.Append($"Cards: {CardsText(job.Home, job.HomeCard, job.Away, job.AwayCard, job.EntrantSeat != null)}.\n\n");
+            if (job.EntrantSeat != null)
+                sb.Append($"  {job.Away}: {job.FieldResult ?? "no result"}   ({job.Played ?? job.Boards} boards" + (job.Void > 0 ? $", {job.Void} void)\n\n" : ")\n\n"));
+            else
+            {
+                sb.Append($"  {job.Home} {job.HomeImps} - {job.AwayImps} {job.Away}   ({job.Played ?? job.Boards} boards, IMPs");
+                sb.Append(job.Void > 0 ? $", {job.Void} void)\n\n" : ")\n\n");
+            }
             var attachments = new List<object>();
             var pbn = job.Pbn != null ? new FileInfo(Path.Combine(folder, job.Pbn)) : null;
             if (pbn is { Exists: true } && pbn.Length <= MaxAttachmentBytes)
@@ -369,7 +376,7 @@ namespace Abra.MatchControl
             sb.Append(SeeTheMatch(job, _options));
             sb.Append("\nReply to this mail with any question.\n");
             sb.Append($"\n-- \nABRA - {AbraInfo.FullName}\n");
-            return ($"Match result: {job.Home} {job.HomeImps} - {job.AwayImps} {job.Away}" + (anyLogs ? $" (logs for {names})" : ""), sb.ToString(), attachments);
+            return ((job.EntrantSeat != null ? $"Result: {job.Away} against the field" : $"Match result: {job.Home} {job.HomeImps} - {job.AwayImps} {job.Away}") + (anyLogs ? $" (logs for {names})" : ""), sb.ToString(), attachments);
         }
 
         /// <summary>
@@ -478,13 +485,25 @@ namespace Abra.MatchControl
             return await PostAsync(job.Id, subject, owners.Count > 0 ? $"sent to the owner of {pause.Engine} and the operator" : "sent to the operator", mail, ct).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// The cards a match is played with, for a mail: "Brill GIB-BBO, BEN BEN-21GF". A card nobody chose is the robot's
+        /// default, which this side does not know by name. At a table against a field all four seats play one card.
+        /// </summary>
+        internal static string CardsText(string home, string? homeCard, string away, string? awayCard, bool field) =>
+            field ? $"all four seats play {(string.IsNullOrWhiteSpace(homeCard) ? $"{home}'s default card" : homeCard)}"
+                  : $"{home} {(string.IsNullOrWhiteSpace(homeCard) ? "its default card" : homeCard)}, {away} {(string.IsNullOrWhiteSpace(awayCard) ? "its default card" : awayCard)}";
+
         /// <summary>Mails the operator that a request is waiting. True when settled, false = try again next tick.</summary>
         private async Task<bool> NotifyAsync(MatchRequestView r, CancellationToken ct)
         {
             string boards = r.PbnName != null ? $"{r.Boards} from {r.PbnName} (attached to the request)" : $"{r.Boards} (generated deals)";
             var sb = new StringBuilder();
             sb.Append("A robot match has been requested on the live page.\n\n");
-            sb.Append($"  Match:    {r.Home} v {r.Away}\n");
+            bool field = r.Field == true;
+            sb.Append(field
+                ? $"  Match:    {r.Away} (South) against the field{(r.FieldEvent != null ? " of " + r.FieldEvent : "")}, {r.Home} in the other three seats\n"
+                : $"  Match:    {r.Home} v {r.Away}\n");
+            sb.Append($"  Cards:    {CardsText(r.Home, r.HomeCard, r.Away, r.AwayCard, field)}\n");
             sb.Append($"  Boards:   {boards}\n");
             sb.Append($"  From:     {r.Name}{(string.IsNullOrWhiteSpace(r.Contact) ? "" : " <" + r.Contact!.Trim() + ">")}\n");
             if (!string.IsNullOrWhiteSpace(r.User)) sb.Append($"  User:     {r.User!.Trim()} (Bridge Challenge, unverified)\n");
@@ -493,7 +512,8 @@ namespace Abra.MatchControl
             if (!string.IsNullOrWhiteSpace(r.Comment)) sb.Append($"  Comment:  {r.Comment!.Trim()}\n");
             sb.Append($"\nAccept or reject it on Match Control:\n\n  {ControlUrl}\n");
             if (IsEmail(r.Contact)) sb.Append("\nReplying to this mail reaches the requester.\n");
-            string subject = $"Match request: {r.Home} v {r.Away} ({r.Boards} boards) from {r.Name}";
+            string subject = field ? $"Match request: {r.Away} against the field ({r.Boards} boards) from {r.Name}"
+                                   : $"Match request: {r.Home} v {r.Away} ({r.Boards} boards) from {r.Name}";
             var mail = new Dictionary<string, object> { ["from"] = From, ["to"] = new[] { Notify! }, ["subject"] = subject, ["text"] = sb.ToString() };
             if (IsEmail(r.Contact)) mail["reply_to"] = r.Contact!.Trim();
             return await PostAsync(r.Id, subject, "sent to the operator", mail, ct).ConfigureAwait(false);
@@ -527,7 +547,9 @@ namespace Abra.MatchControl
 
         private (string Subject, string Text, string? Attach) Compose(MatchRequestView r, MatchJob job, string kind)
         {
-            string match = $"{job.Home} v {job.Away}";
+            bool field = job.EntrantSeat != null;
+            string match = field ? $"{job.Away} against the field" : $"{job.Home} v {job.Away}";
+            string cards = $"Cards: {CardsText(job.Home, job.HomeCard, job.Away, job.AwayCard, field)}.\n\n";
             string page = _options.PublicUrl ?? "";
             var sb = new StringBuilder();
             sb.Append($"Hello {r.Name},\n\n");
@@ -542,7 +564,17 @@ namespace Abra.MatchControl
                     else   // asked for off the live page (MatchRequest.Stream false): played beside the streamed match
                         sb.Append($"The match you asked for, {match} ({job.Boards} boards), has started. As you asked, it is played off the live page, "
                                   + $"so it did not wait for its turn there; it may still be shown at {page} while that page is free.\n\n");
+                    sb.Append(cards);
                     sb.Append("We will mail you the result, with the boards and the play as a PBN file, when it is over.\n");
+                    break;
+                case "finished" when job.EntrantSeat != null:
+                    // A table against a field: no IMPs between the robots, a standing against the field.
+                    subject = $"Result: {job.Away} against the field";
+                    sb.Append($"The table you asked for is over: {job.Away} in South, {job.Home} in the other three seats.\n\n  {job.FieldResult ?? "No result."}\n\n");
+                    sb.Append(cards);
+                    if (job.Pbn != null) attach = Path.Combine(_runner.FolderOf(job), job.Pbn);
+                    sb.Append("The attached PBN file holds every board, its auction and play, and its score against the field.\n");
+                    sb.Append(SeeTheMatch(job, _options));
                     break;
                 case "finished":
                     subject = $"Result: {job.Home} {job.HomeImps} - {job.AwayImps} {job.Away}";
@@ -550,6 +582,7 @@ namespace Abra.MatchControl
                     sb.Append($"   ({job.Played ?? job.Boards} boards, IMPs)\n\n");
                     int diff = (job.HomeImps ?? 0) - (job.AwayImps ?? 0);
                     sb.Append(diff == 0 ? "A tie.\n\n" : $"{(diff > 0 ? job.Home : job.Away)} won by {Math.Abs(diff)} IMPs.\n\n");
+                    sb.Append(cards);
                     if (job.Pbn != null) attach = Path.Combine(_runner.FolderOf(job), job.Pbn);
                     sb.Append("The attached PBN file holds every board, both rooms' auctions and play, and the scores.\n");
                     sb.Append(SeeTheMatch(job, _options));
@@ -557,8 +590,11 @@ namespace Abra.MatchControl
                 default:
                     subject = $"Your robot match {match} was stopped";
                     sb.Append($"The match you asked for, {match}, stopped before the end");
-                    if (job.Played is > 0) sb.Append($", after {job.Played} of {job.Total ?? job.Boards} boards ({job.Home} {job.HomeImps} - {job.AwayImps} {job.Away})");
-                    sb.Append(".\n\nIf it is carried on, " + (DiscordPosts.Configured ? "the result is posted on Discord" : "we will mail you the result") + " when it is over. You can reply to this mail to ask about it.\n");
+                    if (job.Played is > 0) sb.Append(field ? $", after {job.Played} of {job.Total ?? job.Boards} boards" : $", after {job.Played} of {job.Total ?? job.Boards} boards ({job.Home} {job.HomeImps} - {job.AwayImps} {job.Away})");
+                    // Why, when it is known: an interrupted match was cut off by a restart of the arena, not by a robot.
+                    sb.Append(job.State == MatchState.Interrupted ? ", because the arena was restarted while it played. Nothing is wrong with the robots"
+                              : job.State == MatchState.Failed && job.Error != null ? $": {job.Error}" : "");
+                    sb.Append(".\n\nIf it is carried on, " + (DiscordPosts.Configured && !field ? "the result is posted on Discord" : "we will mail you the result") + " when it is over. You can reply to this mail to ask about it.\n");
                     break;
             }
             sb.Append($"\nThank you for your request.\n\n-- \nABRA - {AbraInfo.FullName}\n").Append(page).Append('\n');

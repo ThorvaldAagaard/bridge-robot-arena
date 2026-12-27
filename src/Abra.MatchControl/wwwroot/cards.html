@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cards · ABRA Match Control</title>
+<link rel="stylesheet" href="match-control.css">
+<style>
+  .match { margin: 0 0 22px; }
+  .match h3 { margin: 0 0 6px; }
+  .match table { width: 100%; table-layout: fixed; }
+  .match th:first-child { width: 11em; }
+  .match td, .match th { vertical-align: top; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+  .match code { font-size: 12px; }
+  .match details { font-size: 12px; }
+  .tag { display: inline-block; min-width: 6.5em; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ABRA Match Control</h1>
+  <nav><a href="./">Matches</a><a href="cards.html" aria-current="page">Cards</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a></nav>
+</header>
+<main class="wide">
+  <section>
+    <h2>What each team plays, and what it is told</h2>
+    <p class="note">Asked of the robots now, exactly as a match asks before its first board: nothing is played.</p>
+    <form id="pick" class="controls">
+      <select id="home" aria-label="Home team"></select> v <select id="away" aria-label="Away team"></select>
+      <button>Show</button> <button type="button" id="active">Queued and running matches</button>
+    </form>
+    <p class="note" id="summary"></p>
+    <div id="out"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(path) {
+  const r = await fetch(path), t = await r.text();
+  if (r.ok) return JSON.parse(t);
+  let msg = t;
+  try { const j = JSON.parse(t); msg = typeof j === 'string' ? j : j.detail || j.title || t; } catch { }
+  throw new Error(msg || r.statusText);
+}
+const CLASS = { exact: 'ok', name: 'ok', nearest: 'warn', generic: 'warn', check: 'warn', unconfirmed: 'warn', different: 'bad', none: 'bad', silent: 'bad' };
+const LABEL = { name: 'by name' };
+const verdict = v => `<span class="tag ${CLASS[v.quality] || ''}">${esc(LABEL[v.quality] || v.quality)}</span> ${esc(v.text)}`;
+const code = s => s ? `<code>${esc(s)}</code>` : '<span class="note">nothing</span>';
+function table(sides) {
+  const row = (name, f) => `<tr><th>${name}</th>${sides.map(s => `<td>${f(s)}</td>`).join('')}</tr>`;
+  return `<table><thead><tr><th></th>${sides.map(s => `<th>${esc(s.sent.name)}</th>`).join('')}</tr></thead><tbody>`
+    + row('Plays', s => code(s.sent.plays)) + row('Leads and signals', s => code(s.sent.carding))
+    + row('Told they play', s => code(s.sent.theirSystem)) + row('Told they signal', s => code(s.sent.theirCarding))
+    + row('System fits', s => verdict(s.system)) + row('Carding fits', s => verdict(s.carding))
+    + row('In every request', s => `<details><summary>Show</summary>${s.sent.sent.map(code).join('<br>') || 'nothing'}`
+        + (s.sent.session ? `<br>${esc(s.sent.session)}` : '') + s.sent.notes.map(n => `<br>${esc(n)}`).join('') + '</details>')
+    + '</tbody></table>';
+}
+let run = 0;
+async function show(matches) {
+  const mine = ++run, bad = [];
+  let done = 0;
+  $('out').innerHTML = matches.map((m, i) => `<div class="match" id="m${i}"><h3>${esc(m.title || `${m.home} v ${m.away}`)}</h3><div class="note">Asking…</div></div>`).join('');
+  const tell = () => $('summary').textContent = !matches.length ? 'No match is queued or running.'
+    : done < matches.length ? `${done} of ${matches.length} asked` : bad.length ? `Look at: ${bad.join('; ')}` : 'Every team is told what its opponents play, or knows them by name.';
+  tell();
+  await Promise.all(matches.map(async (m, i) => {
+    const q = new URLSearchParams({ home: m.home, away: m.away });
+    if (m.homeCard) q.set('homeCard', m.homeCard);
+    if (m.awayCard) q.set('awayCard', m.awayCard);
+    let html;
+    try {
+      const sides = await api('api/cards?' + q);
+      html = table(sides);
+      sides.forEach((s, k) => { if (!['exact', 'name'].includes(s.system.quality)) bad.push(`${s.sent.name} against ${sides[1 - k].sent.name} (${LABEL[s.system.quality] || s.system.quality})`); });
+    } catch (e) { html = `<div class="bad">${esc(e.message)}</div>`; bad.push(`${m.home} v ${m.away} (not checked)`); }
+    if (mine !== run) return;
+    $('m' + i).querySelector('.note, div').outerHTML = html;
+    done++; tell();
+  }));
+}
+async function active() {
+  const jobs = await api('api/matches');
+  show(jobs.filter(j => ['Running', 'Queued'].includes(j.state) && !j.recorded));
+}
+(async () => {
+  const p = new URLSearchParams(location.search);
+  const engines = await api('api/engines'), list = Array.isArray(engines) ? engines : engines.engines;
+  $('home').innerHTML = $('away').innerHTML = list.map(e => `<option>${esc(e.name)}</option>`).join('');
+  $('pick').onsubmit = e => { e.preventDefault(); history.replaceState(null, '', '?' + new URLSearchParams({ home: $('home').value, away: $('away').value })); show([{ home: $('home').value, away: $('away').value }]); };
+  $('active').onclick = active;
+  if (p.get('pairs')) show(p.get('pairs').split(',').map(x => { const [home, away] = x.split('~'); return { home, away }; }));   // ?pairs=A~B,C~D: a whole round
+  else if (p.get('home') && p.get('away')) {
+    $('home').value = p.get('home'); $('away').value = p.get('away');
+    show([{ home: p.get('home'), away: p.get('away'), homeCard: p.get('homeCard'), awayCard: p.get('awayCard') }]);
+  } else active();
+})().catch(e => $('summary').textContent = e.message);
+</script>
+</body>
+</html>

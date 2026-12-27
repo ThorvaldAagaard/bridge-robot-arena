@@ -558,6 +558,9 @@ namespace Abra.MatchControl
         /// </summary>
         public static Func<EngineDef, string?> AdvertisedDefault { get; set; } = _ => null;
 
+        /// <summary>Whether an engine's own <c>GET /</c> lists a card among those it plays; set at start-up, false when not known.</summary>
+        public static Func<EngineDef, string, bool> AdvertisedCard { get; set; } = (_, _) => false;
+
         /// <summary>
         /// The card an engine is entered with when it is not its default (<see cref="SharedNameOf"/>, or the default its
         /// GET / states, <see cref="AdvertisedDefault"/>); null otherwise.
@@ -566,7 +569,10 @@ namespace Abra.MatchControl
         {
             if (string.IsNullOrWhiteSpace(card)) return null;
             string c = card.Trim();
-            if (SeatApiCardNames.Same(c, SharedNameOf(engine))) return null;
+            // The name its opponents know it by is a choice when its server plays that card and has another default: Blue Chip
+            // entered on BlueChip-Sayc was told ACOL, its server's default (found 2026-12-27).
+            if (SeatApiCardNames.Same(c, SharedNameOf(engine)))
+                return AdvertisedDefault(engine) is { } other && !SeatApiCardNames.Same(c, other) && AdvertisedCard(engine, c) ? c : null;
             return AdvertisedDefault(engine) is { } stated && SeatApiCardNames.Same(c, stated) ? null : c;
         }
 

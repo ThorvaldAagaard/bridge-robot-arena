@@ -49,6 +49,18 @@ namespace Abra.MatchControl
         public int? Session { get; set; }
         /// <summary>An uploaded PBN's name (stored as boards.pbn in the match folder); null = generated boards.</summary>
         public string? PbnName { get; set; }
+        /// <summary>
+        /// One table against a field (SeatMatch --entrant-seat): the seat <see cref="Away"/> sits in ("S"), with
+        /// <see cref="Home"/> in the other three, one room, on the boards of <see cref="PbnName"/>, a field file whose
+        /// results the table is scored against (--field-scoring). Null = a team match.
+        /// </summary>
+        public string? EntrantSeat { get; set; }
+        /// <summary>
+        /// A field table's standing against the field, from SeatMatch's FIELD lines: the running figure while it plays
+        /// ("+3.10 IMPs against the field over 3 of 8 boards so far"), the final one when it ends ("+12.40 IMPs against
+        /// the field, 5th of 37"). Null for a team match.
+        /// </summary>
+        public string? FieldResult { get; set; }
         public int Start { get; set; } = 1;
         public string Title { get; set; } = "";
         public int Pace { get; set; }
@@ -458,6 +470,20 @@ namespace Abra.MatchControl
         /// <summary>True when <paramref name="job"/>'s technical pause is due its mail at <paramref name="utc"/>: still paused, and the run has lasted <see cref="TechnicalMailGrace"/>.</summary>
         public static bool TechnicalMailDue(MatchJob job, DateTime utc) =>
             job.State == MatchState.Running && job.Paused && job.Technical is { } t && utc - t.RunSinceUtc >= TechnicalMailGrace;
+
+        private static readonly Regex FieldLine = new(@"^\s*FIELD (RESULT )?(.*?\S)(?: \(board [^)]*\))?\s*$", RegexOptions.CultureInvariant);
+        private static readonly Regex FieldPlayedLine = new(@" over (\d+) of (\d+) boards", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// SeatMatch's --field-scoring line: "FIELD +3.10 IMPs against the field over 3 of 8 boards so far (board 3: +1.25 IMPs)"
+        /// after each board, "FIELD RESULT +12.40 IMPs against the field, 5th of 37" at the end (Final). The text without
+        /// the board's own figure; null for any other line.
+        /// </summary>
+        public static (string Text, bool Final)? ParseField(string line)
+        {
+            var m = FieldLine.Match(line);
+            return m.Success ? (m.Groups[2].Value, m.Groups[1].Success) : null;
+        }
 
         /// <summary>SeatMatch's --report-live line ("LIVE 12 - 5 over 9 of 16 boards, 0 void"), or null.</summary>
         public static LiveScore? ParseLive(string line)
@@ -1102,11 +1128,13 @@ namespace Abra.MatchControl
                 Seed = src.PbnName == null ? src.Seed : null,
                 Session = src.PbnName == null ? src.Session : null,
                 PbnName = src.PbnName,
+                // A field table is played again as a field table, on the same field.
+                EntrantSeat = src.EntrantSeat,
                 // A match from a file is shown again, as it was.
                 Recorded = src.Recorded,
                 CarryHome = src.Recorded ? src.CarryHome : 0,
                 CarryAway = src.Recorded ? src.CarryAway : 0,
-                Title = src.Recorded ? src.Title : $"{src.Home} v {src.Away} (rerun)",
+                Title = src.Recorded ? src.Title : src.EntrantSeat != null ? $"{src.Away} against the field (rerun)" : $"{src.Home} v {src.Away} (rerun)",
                 Pace = src.Pace,
                 ParallelRooms = src.ParallelRooms,
                 IndependentRooms = src.IndependentRooms,
@@ -1141,6 +1169,7 @@ namespace Abra.MatchControl
             job.ExitCode = null;
             job.Error = null;
             job.HomeImps = job.AwayImps = job.Played = job.Total = null;
+            job.FieldResult = null;
             job.Live = null;
             job.Void = 0;
             job.Wall = null;
@@ -1961,7 +1990,9 @@ namespace Abra.MatchControl
             // A failed board pauses the match and is played again on resume, never voided (OnTechnicalPause) --
             // unless the match was told to void them (VoidFailures): SeatMatch then voids it, as nobody is asked.
             if (!job.VoidFailures) args.Add("--pause-on-failure");
-            if (job.ParallelRooms) args.Add(job.IndependentRooms ? "--independent-rooms" : "--parallel-rooms");
+            // A field table is one room: no room flags; its boards are the field, which it is scored against.
+            if (job.EntrantSeat != null) args.AddRange(new[] { "--entrant-seat", job.EntrantSeat, "--field-scoring" });
+            else if (job.ParallelRooms) args.Add(job.IndependentRooms ? "--independent-rooms" : "--parallel-rooms");
             // The admin token fetches the Brill.Service decision logs; without one the fetch would only fail.
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("BRILL_ADMIN_TOKEN"))) args.Add("--no-service-logs");
             if (job.Stream && !string.IsNullOrEmpty(_options.PublishUrl))
@@ -2059,6 +2090,8 @@ namespace Abra.MatchControl
                 // The running score, for the teams tournament's live result. Taken AFTER logGate is let
                 // go: the end of the run holds _gate and then logGate, so nesting them the other way
                 // round here could deadlock. Not saved to jobs.json per board -- the next Save carries it.
+                if (ParseField(e.Data) is { } fieldLine)
+                    lock (_gate) job.FieldResult = fieldLine.Text;
                 if (ParseLive(e.Data) is { } live)
                     lock (_gate)
                     {
@@ -2135,8 +2168,15 @@ namespace Abra.MatchControl
                     var (hp, ap) = VoidPenalty(job, result.Void);
                     if (job.HomeImps != null) job.HomeImps -= hp;
                     if (job.AwayImps != null) job.AwayImps -= ap;
+                    // A field table scores no IMPs: its result is its standing against the field.
+                    if (job.EntrantSeat != null && result.Field != null)
+                    {
+                        job.FieldResult = result.Field;
+                        job.Played = result.FieldPlayed ?? job.Boards;
+                        job.Total = result.FieldBoards ?? job.Boards;
+                    }
                     if (job.State != MatchState.Cancelled)
-                        job.State = job.HomeImps != null ? MatchState.Finished : MatchState.Failed;
+                        job.State = job.HomeImps != null || (job.EntrantSeat != null && result.Field != null) ? MatchState.Finished : MatchState.Failed;
                     if (job.State == MatchState.Failed)
                         job.Error = result.Error ?? $"SeatMatch ended (exit code {process.ExitCode}) without a result -- see run.log.";
                     // A finished match with void boards says why, under its state: otherwise a match where no board
@@ -2264,6 +2304,9 @@ namespace Abra.MatchControl
             public int Void;
             public string? Wall;
             public string? Bridgerez;
+            /// <summary>A field table's final standing (FIELD RESULT), and the boards it played of the field's.</summary>
+            public string? Field;
+            public int? FieldPlayed, FieldBoards;
             /// <summary>The last error line of the run, for a run that fails.</summary>
             public string? Error;
             /// <summary>Why each board went void ("Board 1, Open room: HTTP 400 from ..."), from the list under "N VOID board(s)".</summary>
@@ -2277,6 +2320,16 @@ namespace Abra.MatchControl
                 {
                     if (VoidReasonLine.Match(line) is { Success: true } v) { VoidReasons.Add(v.Groups[2].Value); return; }
                     if (!line.StartsWith(' ') || line.Trim().Length == 0) _inVoidList = false;   // a continuation line ("(retried once; ...") is skipped
+                }
+                if (ParseField(line) is { Final: true } field)
+                {
+                    Field = field.Text;
+                    if (FieldPlayedLine.Match(field.Text) is { Success: true } p)
+                    {
+                        FieldPlayed = int.Parse(p.Groups[1].Value);
+                        FieldBoards = int.Parse(p.Groups[2].Value);
+                    }
+                    return;
                 }
                 var m = ResultLine.Match(line);
                 if (m.Success)

@@ -66,7 +66,25 @@ namespace Abra.LiveHost
         /// it on the live page while that is idle. Accept can change it.
         /// </summary>
         public bool? Stream { get; set; }
+        /// <summary>
+        /// One table against a field: <see cref="Away"/> sits South, <see cref="Home"/> in the other three seats, on the
+        /// boards of the uploaded PBN, which holds the field's results; the table is scored against them. Null = a team
+        /// match, as every request was before 2026-12-25.
+        /// </summary>
+        public bool? Field { get; set; }
+        /// <summary>The field file's [Event], for the public list; null when it has none or this is no field request.</summary>
+        public string? FieldEvent { get; set; }
+        /// <summary>The field file's [BiddingSystem] (BBOGib, Brill, ...): what the robots around its tables bid; null when it does not say.</summary>
+        public string? FieldSystem { get; set; }
     }
+
+    /// <summary>
+    /// What a field PBN holds, read line by line the way the form reads it -- this host never parses a deal; SeatMatch
+    /// reads the file properly and has the last word. <see cref="Error"/> refuses the request; <see cref="Warnings"/> go
+    /// to the operator with it.
+    /// </summary>
+    public sealed record FieldSummary(int Boards, int Entrants, int Complete, string Method, string? Event, string? PlayMode,
+                                      string? BiddingSystem, string? Error, IReadOnlyList<string> Warnings);
 
     /// <summary>A filed past match, as a replay request needs it: its teams and its PBN.</summary>
     public sealed record ReplaySource(string Id, string Home, string Away, string PbnName, string PbnText);
@@ -113,6 +131,8 @@ namespace Abra.LiveHost
             public List<string>? Cards { get; set; }
             /// <summary>The card it plays when none is chosen.</summary>
             public string? DefaultCard { get; set; }
+            /// <summary>The system each of its cards is bid with (GIB-BBO -> BBOGib). Null from an older Match Control.</summary>
+            public Dictionary<string, string>? CardSystems { get; set; }
             /// <summary>
             /// How it reads each other offered robot on each of its cards (opponent -> card -> reading), from
             /// Match Control's card alignment. The form shows both directions of a pairing before it is sent.
@@ -203,6 +223,8 @@ namespace Abra.LiveHost
             public string? Seed { get; set; }
             /// <summary>False = play it off the live page, without waiting for the stream; null or true = streamed.</summary>
             public bool? Stream { get; set; }
+            /// <summary>True: one table against the field in <see cref="Pbn"/> (<see cref="MatchRequest.Field"/>); every board of it is played.</summary>
+            public bool? Field { get; set; }
         }
 
         /// <summary>
@@ -253,7 +275,19 @@ namespace Abra.LiveHost
                 s.Boards = CountBoards(replay.PbnText);
                 if (s.Boards == 0) return (null, "That match's file holds no boards, so it cannot be replayed.", 400);
             }
-            else if (s.Boards < 1 || s.Boards > MaxBoards) return (null, $"Boards must be 1-{MaxBoards}.", 400);
+            bool field = replay == null && s.Field == true;
+            FieldSummary? fieldSummary = null;
+            if (field)
+            {
+                // A field table plays every board of the file: a table that skips one has no place in the field.
+                if (string.IsNullOrEmpty(s.Pbn)) return (null, "A table against a field needs the field's PBN file.", 400);
+                if (Encoding.UTF8.GetByteCount(s.Pbn) > MaxPbnBytes) return (null, $"The file is larger than {MaxPbnBytes / (1024 * 1024)} MB.", 400);
+                fieldSummary = SummarizeField(s.Pbn);
+                if (fieldSummary.Error != null) return (null, fieldSummary.Error, 400);
+                if (fieldSummary.Boards > MaxBoards) return (null, $"The field has {fieldSummary.Boards} boards; a table against a field plays all of them, and at most {MaxBoards}.", 400);
+                s.Boards = fieldSummary.Boards;
+            }
+            else if (replay == null && (s.Boards < 1 || s.Boards > MaxBoards)) return (null, $"Boards must be 1-{MaxBoards}.", 400);
 
             // A seed only means something for generated boards: a file or a replay brings its own.
             string? seed = replay == null && string.IsNullOrEmpty(s.Pbn) && (s.Seed ?? "").Trim() is { Length: > 0 } sd ? sd : null;
@@ -282,6 +316,19 @@ namespace Abra.LiveHost
                 var (homeCard, homeCardError) = CardOf(homeEngine!, s.HomeCard);
                 var (awayCard, awayCardError) = CardOf(awayEngine!, s.AwayCard);
                 if ((homeCardError ?? awayCardError) is { } badCard) return (null, badCard, 400);
+                if (field)
+                {
+                    // All four seats play the card of the robots in North, East and West: the robot in South partners
+                    // one of them, who reads its calls with that card. A robot that does not play it cannot sit there.
+                    string? fieldCard = homeCard ?? homeEngine!.DefaultCard;
+                    if (fieldCard != null && awayEngine!.Cards is { Count: > 0 } awayCards)
+                    {
+                        if (!awayCards.Any(c => c.Equals(fieldCard, StringComparison.OrdinalIgnoreCase)))
+                            return (null, $"{away} does not play {fieldCard}, the card {home} plays in North, East and West. At a table against a field "
+                                        + $"all four seats play it, so pick a robot that does (the cards of {away}: {string.Join(", ", awayCards)}), or another card for {home}.", 400);
+                        (awayCard, _) = CardOf(awayEngine, fieldCard);
+                    }
+                }
                 // home == away is allowed: a robot against itself tests that it plays deterministically.
                 if (_requests.Any(r => r.Status == "pending" && r.ClientKey == key))
                     return (null, "You already have a request waiting. It has to be accepted or declined before you can ask for another.", 409);
@@ -309,6 +356,9 @@ namespace Abra.LiveHost
                     Pace = s.Pace,
                     Seed = seed,
                     Stream = s.Stream == false ? false : null,
+                    Field = field ? true : null,
+                    FieldEvent = fieldSummary?.Event is { } ev ? Clean(ev, 120) : null,
+                    FieldSystem = fieldSummary?.BiddingSystem is { } bs ? Clean(bs, 40) : null,
                 };
                 if (pbnName != null)
                 {
@@ -318,6 +368,10 @@ namespace Abra.LiveHost
                 _requests.Insert(0, request);
                 Trim();
                 Save();
+                if (field)
+                    _log($"Match request {request.Id}: field table, {away} South and {home}{(homeCard != null ? $" ({homeCard})" : "")} in the other seats, "
+                        + $"{s.Boards} boards of {pbnName} ({fieldSummary!.Complete} tables, {fieldSummary.Method}{(fieldSummary.Warnings.Count > 0 ? "; " + string.Join(" ", fieldSummary.Warnings) : "")}), by {name}");
+                else
                 _log($"Match request {request.Id}: {home}{(homeCard != null ? $" ({homeCard})" : "")} v {away}{(awayCard != null ? $" ({awayCard})" : "")}, {s.Boards} boards{(replay != null ? " (replay of " + replay.Id + ")" : pbnName != null ? " from " + pbnName : seed != null ? " seed " + seed : "")}, by {name}{(request.User != null && request.User != name ? $" (user {request.User})" : "")}{(request.Stream == false ? ", off the live page" : "")}");
                 return (request, null, 200);
             }
@@ -334,7 +388,7 @@ namespace Abra.LiveHost
                 return JsonSerializer.Serialize(_requests.Take(50).Select(r => new
                 {
                     r.Id, r.CreatedUtc, r.Home, r.Away, r.HomeCard, r.AwayCard, r.Boards, r.PbnName, r.Name, r.Status, r.Note, r.MatchState, r.ReplayOf, r.Seed,
-                    Stream = r.Stream != false,
+                    Stream = r.Stream != false, r.Field, r.FieldEvent, r.FieldSystem,
                     PastId = r.JobId != null && isPast(r.JobId) ? r.JobId : null,
                 }), Json);
         }
@@ -349,7 +403,7 @@ namespace Abra.LiveHost
                 {
                     r.Id, r.CreatedUtc, r.UpdatedUtc, r.Home, r.Away, r.HomeCard, r.AwayCard, r.Boards, r.PbnName, r.Name, r.Contact, r.Comment,
                     r.Status, r.Note, r.JobId, r.MatchState, r.ClientAddress, r.User, r.ReplayOf, r.Pace, r.Seed,
-                    Stream = r.Stream != false,
+                    Stream = r.Stream != false, r.Field, r.FieldEvent, r.FieldSystem,
                 }), Json);
         }
 
@@ -407,6 +461,88 @@ namespace Abra.LiveHost
                 else if (line.StartsWith("[Deal ", StringComparison.Ordinal)) deals++;
             }
             return Math.Min(boards.Count, deals);
+        }
+
+        /// <summary>
+        /// A field PBN in brief: its boards (distinct [Deal]s), entrants ([South]), those with a result on every board,
+        /// and the tags that say how it was scored and played. Refused (<see cref="FieldSummary.Error"/>): no field to
+        /// compare with, and a field played from a given auction ([PlayMode] declare_only / defend_only), which a table
+        /// here cannot reproduce yet. A file without [PlayMode] or [Scoring] is taken, with a warning: files from before
+        /// those tags lack them.
+        /// </summary>
+        public static FieldSummary SummarizeField(string pbn)
+        {
+            var boards = new List<string>();
+            var results = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);   // entrant -> boards with a result
+            string? scoring = null, playMode = null, system = null, ev = null;
+            var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            void Flush()
+            {
+                if (tags.Count == 0) return;
+                scoring ??= tags.GetValueOrDefault("Scoring") is { Length: > 0 } sc ? sc.Trim() : null;
+                playMode ??= tags.GetValueOrDefault("PlayMode") is { Length: > 0 } pm ? pm.Trim().ToLowerInvariant() : null;
+                system ??= tags.GetValueOrDefault("BiddingSystem") is { Length: > 0 } bs ? bs.Trim() : null;
+                ev ??= tags.GetValueOrDefault("Event") is { Length: > 0 } e ? e.Trim() : null;
+                if (tags.GetValueOrDefault("Deal") is { Length: > 0 } deal)
+                {
+                    string key = DealFromNorth(deal);
+                    if (!boards.Contains(key)) boards.Add(key);
+                    string contract = tags.GetValueOrDefault("Contract")?.Trim() ?? "";
+                    bool scored = contract.Equals("Pass", StringComparison.OrdinalIgnoreCase)
+                        || (contract.Length > 0 && !string.IsNullOrWhiteSpace(tags.GetValueOrDefault("Result")));
+                    if (tags.GetValueOrDefault("South")?.Trim() is { Length: > 0 } entrant)
+                    {
+                        if (!results.TryGetValue(entrant, out var set)) results[entrant] = set = new(StringComparer.Ordinal);
+                        if (scored) set.Add(key);
+                    }
+                }
+                tags.Clear();
+            }
+            foreach (var raw in pbn.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) { Flush(); continue; }
+                if (line.Length < 5 || line[0] != '[' || line[^1] != ']') continue;
+                int space = line.IndexOf(' ');
+                if (space < 2 || line[space + 1] != '"' || line[^2] != '"') continue;
+                string name = line[1..space];
+                // A record without blank lines between: a second [Event] or [Board] starts the next one.
+                if ((name.Equals("Event", StringComparison.OrdinalIgnoreCase) || name.Equals("Board", StringComparison.OrdinalIgnoreCase)) && tags.ContainsKey(name)) Flush();
+                tags[name] = line[(space + 2)..^2];
+            }
+            Flush();
+
+            string method = (scoring ?? "").ToUpperInvariant() is "MP" or "MPS" or "MATCHPOINTS" ? "matchpoints" : "cross-IMP";
+            int complete = results.Count(r => boards.All(r.Value.Contains));
+            var warnings = new List<string>();
+            string? error = null;
+            if (boards.Count == 0) error = "That file holds no boards with a [Deal] -- is it a PBN file?";
+            else if (playMode is "declare_only" or "defend_only")
+                error = $"This field was played {(playMode == "declare_only" ? "declare only" : "defend only")} ([PlayMode \"{playMode}\"]): its tables started "
+                      + "from a given auction, which ABRA cannot set up yet. Only a field played in full can be replayed.";
+            else if (playMode is not (null or "full")) error = $"[PlayMode \"{playMode}\"] is not a way of playing ABRA knows (full, declare_only, defend_only).";
+            else if (results.Count == 0) error = "That file holds no field: no record names a player in [South]. A table against a field needs the field's results.";
+            else if (complete == 0) error = $"None of the {results.Count} players in [South] has a result on every board, so there is no field to score against.";
+            if (error == null)
+            {
+                if (scoring == null) warnings.Add("The file has no [Scoring] tag, so it is scored as cross-IMP.");
+                if (playMode == null) warnings.Add("The file does not say how it was played ([PlayMode]), so it is taken as played in full: a declare-only or defend-only file from before that tag would be compared wrongly.");
+            }
+            return new FieldSummary(boards.Count, results.Count, complete, method, ev, playMode, system, error, warnings);
+        }
+
+        /// <summary>
+        /// A [Deal] written from North, so the same deal given from different seats ("E:K5432..." and "N:AJ6...", as
+        /// one board's records in a daily's field file do) is one board. The text as it is when it is no deal.
+        /// </summary>
+        internal static string DealFromNorth(string deal)
+        {
+            string d = deal.Trim();
+            int first = d.Length > 2 && d[1] == ':' ? "NESW".IndexOf(char.ToUpperInvariant(d[0])) : -1;
+            var hands = first < 0 ? Array.Empty<string>() : d[2..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (hands.Length != 4) return string.Join(' ', d.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            // The hands go clockwise from the seat named: hand i is seat (first + i) % 4, so North's is (4 - first) % 4.
+            return "N:" + string.Join(' ', Enumerable.Range(0, 4).Select(i => hands[(i - first + 4) % 4].ToUpperInvariant()));
         }
 
         private static string SafePbnName(string? name)

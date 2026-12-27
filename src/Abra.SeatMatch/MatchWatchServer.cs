@@ -190,6 +190,65 @@ namespace Abra.SeatMatch
         /// </summary>
         public IReadOnlyDictionary<string, string>? BoardLabels { get; init; }
 
+        /// <summary>
+        /// A field table scored against a field (SeatMatch --field-scoring): each row shows the board's figure and
+        /// the page the table's standing. Scored by the caller before each board is reported here; read only.
+        /// </summary>
+        public FieldScoring.FieldTable? Field { get; init; }
+        /// <summary>Each board's deal by its number, for <see cref="Field"/>.</summary>
+        public IReadOnlyDictionary<string, string>? BoardDeals { get; init; }
+
+        /// <summary>The figure <see cref="Field"/> gave a board; null without a field or a figure.</summary>
+        private double? FieldPointsOf(string number) =>
+            Field != null && BoardDeals != null && BoardDeals.TryGetValue(number, out var deal) ? Field.PointsOf(deal) : null;
+
+        /// <summary>
+        /// The field's tables on a board, for the page's board view: each one's result and what this table won or lost
+        /// against it. Null without a field.
+        /// </summary>
+        private List<FieldTableView>? FieldTablesOf(string number, int nsScore)
+        {
+            if (Field == null || BoardDeals == null || !BoardDeals.TryGetValue(number, out var deal)) return null;
+            var tables = Field.Tables(deal, nsScore);
+            return tables.Count == 0 ? null : tables.Select(t => new FieldTableView
+            {
+                Entrant = t.Entrant,
+                Result = new RoomResultView { Contract = ContractOf(t.Contract, t.Declarer), Tricks = t.Tricks ?? 0, NsScore = t.NsScore },
+                Versus = t.Versus,
+            }).ToList();
+        }
+
+        /// <summary>A PBN contract ("4S", "3NTX") and declarer as the page shows it; null when passed out or unreadable.</summary>
+        private static ContractView? ContractOf(string? contract, string? declarer)
+        {
+            var m = contract == null ? null : System.Text.RegularExpressions.Regex.Match(contract.Trim(), @"^([1-7])(NT|N|S|H|D|C)(X{0,2})$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return m is { Success: true }
+                ? new ContractView { Level = m.Groups[1].Value[0] - '0', Strain = m.Groups[2].Value[..1].ToUpperInvariant(), Doubled = m.Groups[3].Value.ToUpperInvariant(), Declarer = declarer?.Trim() ?? "" }
+                : null;
+        }
+
+        /// <summary>The table's standing against the field, into the state. Caller holds <c>_gate</c>.</summary>
+        private void UpdateField()
+        {
+            if (Field == null) return;
+            var f = Field.Field;
+            var s = Field.Standing();
+            _state.Field = new FieldView
+            {
+                Method = f.Method,
+                Event = f.Event,
+                Entrants = f.Complete.Count,
+                Figure = s.Figure,
+                Text = s.FigureText,
+                Played = s.Played,
+                Boards = s.Boards,
+                Finished = s.Finished,
+                Rank = s.Rank,
+                Of = s.Of,
+            };
+        }
+
         private string Label(string number) => BoardLabels != null && BoardLabels.TryGetValue(number, out var label) ? label : number;
 
         /// <summary>A result file larger than this is offered by path only, not carried in the page's state.</summary>
@@ -284,8 +343,11 @@ namespace Abra.SeatMatch
                         Open = b.Open == null ? null : CarriedResult(b.Open),
                         Closed = b.Closed == null ? null : CarriedResult(b.Closed),
                         HomeImps = b.HomeImps,
+                        Field = FieldPointsOf(b.Number),
+                        FieldTables = FieldTablesOf(b.Number, b.OpenNs),
                         Carried = true,
                     }));
+                UpdateField();
                 Publish();
             }
         }
@@ -432,6 +494,12 @@ namespace Abra.SeatMatch
                 _rooms[room] = new RoomTracker(board.Dealer);
                 _state.CurrentBoard = Label(board.Number);
                 _state.Status = "Playing";
+                // A field table: how the field played this board, for the page's frequency table beside the table
+                // (viewers only; the robots are asked nothing from it). What this table wins or loses is not known yet.
+                if (Field != null)
+                    _state.FieldBoard = FieldTablesOf(board.Number, 0) is { } tables
+                        ? new FieldBoardView { Board = Label(board.Number), Tables = tables.Select(t => { t.Versus = null; return t; }).ToList() }
+                        : null;
                 Publish();
             }
         }
@@ -566,8 +634,11 @@ namespace Abra.SeatMatch
                     Closed = outcome.Closed == null ? null : Finished(outcome.Closed, Label(outcome.Board.Number)),
                     HomeImps = outcome.HomeImps,
                     Void = outcome.IsVoid ? outcome.Error ?? "void" : null,
+                    Field = outcome.IsVoid ? null : FieldPointsOf(outcome.Board.Number),
+                    FieldTables = outcome.IsVoid || outcome.Open == null ? null : FieldTablesOf(outcome.Board.Number, outcome.Open.NsScore),
                 };
                 _state.Rows.Add(row);
+                UpdateField();
                 _state.BoardsDone++;
                 CommitBoardTimes(row.Board);
                 if (outcome.HomeImps is int imps)
@@ -700,6 +771,8 @@ namespace Abra.SeatMatch
         /// <summary>Serialises the state and offers it to every viewer. Called under <see cref="_gate"/>.</summary>
         private void Publish()
         {
+            // A field table says so from the first state on, before any board is scored. Caller holds _gate.
+            if (Field != null && _state.Field == null) UpdateField();
             _state.Now = Now();
             _snapshot = JsonSerializer.Serialize(_state, Json);
             foreach (var viewer in _viewers) viewer.Writer.TryWrite(_snapshot);
@@ -892,6 +965,46 @@ namespace Abra.SeatMatch
             public long Now { get; set; }
             public Dictionary<string, RoomView> Rooms { get; } = new();
             public List<ScoreRow> Rows { get; } = new();
+            /// <summary>The table against the field (<see cref="MatchWatchServer.Field"/>); null for any other match.</summary>
+            public FieldView? Field { get; set; }
+            /// <summary>The field's results on the board being played (a field table only).</summary>
+            public FieldBoardView? FieldBoard { get; set; }
+        }
+
+        /// <summary>One of the field's tables on a board: who sat South, its result, and what this table won or lost against it.</summary>
+        private sealed class FieldTableView
+        {
+            public string Entrant { get; set; } = "";
+            public RoomResultView Result { get; set; } = new();
+            /// <summary>IMPs to this table against that one, or matchpoints (2 beaten, 1 tied, 0 lost); null before this table has played the board.</summary>
+            public double? Versus { get; set; }
+        }
+
+        /// <summary>The field's results on the board being played: the page's frequency table beside the table.</summary>
+        private sealed class FieldBoardView
+        {
+            public string Board { get; set; } = "";
+            public List<FieldTableView> Tables { get; set; } = new();
+        }
+
+        /// <summary>A field table's standing: the page's score box and its "against the field" line.</summary>
+        private sealed class FieldView
+        {
+            /// <summary>"imp" or "mp".</summary>
+            public string Method { get; set; } = "";
+            public string? Event { get; set; }
+            /// <summary>The field's entrants that played every board: the ones the table is compared with.</summary>
+            public int Entrants { get; set; }
+            /// <summary>What the field ranks on: the cross-IMP total, or the mean percentage.</summary>
+            public double Figure { get; set; }
+            /// <summary>The figure for a person: "+12.40 IMPs", "56.3%".</summary>
+            public string Text { get; set; } = "";
+            public int Played { get; set; }
+            public int Boards { get; set; }
+            public bool Finished { get; set; }
+            /// <summary>The table's place in the field once it has played every board; null before.</summary>
+            public int? Rank { get; set; }
+            public int Of { get; set; }
         }
 
         private sealed class RoomView
@@ -986,6 +1099,10 @@ namespace Abra.SeatMatch
             public RoomResultView? Open { get; set; }
             public RoomResultView? Closed { get; set; }
             public int? HomeImps { get; set; }
+            /// <summary>A field table's figure for the board: IMPs, or a percentage (<see cref="FieldView.Method"/>).</summary>
+            public double? Field { get; set; }
+            /// <summary>The field's tables on this board, best result first: the board view lists them.</summary>
+            public List<FieldTableView>? FieldTables { get; set; }
             public string? Void { get; set; }
             /// <summary>Played by an earlier run of a resumed match (already counted in CarriedBoards).</summary>
             public bool? Carried { get; set; }

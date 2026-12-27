@@ -23,11 +23,14 @@ namespace Abra.MatchControl
             new("BrilliaNN", "BBOBen", Plays: "GIB-BBO"),
             new("MortyAI", "GIB"), new("MortyAINovel", "GIB", Card: "MortyAINovel"), new("Jethro", "GIB", Card: "Jethro"),
             new("Tenace", "GIB", Card: "Tenace"), new("OpenBridge", "GIB"), new("Redoublet", "GIB"), new("BridgeCaptain", "GIB"),
+            new("Sid", "GIB"),
             new("CardBot", "BEN"),
             new("BBAZBridge", "BBA", "bba"),
             new("RoboBridge", null, "robobridge"),
             // These do not list the systems they read, or only under names of their own.
             new("Pidgin", null, "pidgin"), new("Creole", null, "creole"),
+            // It plays Pidgin's system; what it reads is by its own list.
+            new("Lundi", "Pidgin"),
             new("BRL", null, "forced"), new("BRL-StrongPass", null, "forced"),
             new("BBOBen", null, "forced"), new("BridgeBaron", null, "forced", Card: "BridgeBaron"),
         };

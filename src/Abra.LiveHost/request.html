@@ -72,7 +72,7 @@
   }
   button:disabled { opacity: .55; cursor: default; }
   .msg { margin-top: 12px; min-height: 1.5em; }
-  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--act); }
   .closed { color: var(--muted); }
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -109,21 +109,38 @@
         <div class="hint" id="replayNote"></div>
       </div>
       <div id="pickBox">
+      <!-- ?mode=field opens the form on a table against a field (MatchRequest.Field). -->
+      <label>What to play</label>
+      <div class="choice">
+        <label><input type="radio" name="mode" value="match" id="modeMatch" checked> A team match: two robots, two rooms</label>
+        <label><input type="radio" name="mode" value="field" id="modeField"> One table against a field</label>
+      </div>
+      <div class="hint" id="fieldIntro" hidden>Your robot sits South, and the robot you pick plays North, East and West, on the boards of a
+        <b>field file</b>: a PBN with many tables' results of the same boards, each table's player in [South] &ndash; the
+        field file of a daily event, for example. Every board of the file is played, and your robot's table is then scored
+        against the field, by cross-IMPs or matchpoints as the file's [Scoring] says, live on this site. All four seats play the
+        card of the robot in North, East and West, so your robot must be able to play that card too.</div>
       <div class="vs">
-        <div><label for="home">Home team</label><select id="home" class="home-sel" required></select></div>
-        <div class="v">v</div>
-        <div><label for="away">Away team</label><select id="away" class="away-sel" required></select></div>
+        <div><label for="home" id="homeLabel">Home team</label><select id="home" class="home-sel" required></select></div>
+        <div class="v" id="vsMark">v</div>
+        <div><label for="away" id="awayLabel">Away team</label><select id="away" class="away-sel" required></select></div>
       </div>
       <div class="vs">
-        <div><label for="homeCard">Home plays</label><select id="homeCard" class="home-sel"></select></div>
+        <div><label for="homeCard" id="homeCardLabel">Home plays</label><select id="homeCard" class="home-sel"></select></div>
         <div class="v"></div>
-        <div><label for="awayCard">Away plays</label><select id="awayCard" class="away-sel"></select></div>
+        <div id="awayCardBox"><label for="awayCard">Away plays</label><select id="awayCard" class="away-sel"></select></div>
       </div>
-      <div class="hint">The system (convention card) each robot plays. Its default is first; a robot with one card has no choice.
+      <div class="hint" id="cardHint">The system (convention card) each robot plays. Its default is first; a robot with one card has no choice.
         <a id="ccLink" href="{{CARD_PAGE_URL}}" target="_blank" rel="noopener" hidden>Compare the two cards.</a></div>
       <div class="reads" id="reads" hidden></div>
+      <div class="hint bad" id="fieldCardNote" hidden></div>
       <div class="hint" id="engineNote"></div>
 
+      <div id="fieldBox" hidden>
+        <label for="fieldPbn">Field file (PBN)</label><input id="fieldPbn" type="file" accept=".pbn,text/plain">
+        <div class="hint" id="fieldNote"></div>
+      </div>
+      <div id="matchBoards">
       <label>Boards</label>
       <div class="choice">
         <label><input type="radio" name="source" value="gen" id="srcGen" checked> New random deals</label>
@@ -145,6 +162,7 @@
           <div class="note">Use the same seed in several requests to get the same boards in each match. Leave it empty for new boards.</div></div>
       </div>
       <div class="hint" id="fileNote"></div>
+      </div>
       </div>
 
       <!-- The pace on the live page (Match Control's pace, ms between decisions): one of MatchRequests.Paces. -->
@@ -265,8 +283,56 @@ function readLine(reader, opponent, card, r) {
   else how = `is told ${esc(r.told || card)}; its server does not say which cards it reads`;
   return `<div><span class="q ${cls}">${esc(tag)}</span><b>${esc(reader)}</b> reads ${esc(opponent)}'s ${esc(card)}: ${how}</div>`;
 }
+// A field table: South plays the card of the robot in North, East and West, so it must be one of its cards.
+function fieldCardProblem() {
+  if (!fieldMode()) return null;
+  const h = engines.find(e => e.name === $('home').value), a = engines.find(e => e.name === $('away').value);
+  const card = $('homeCard').value || (h && h.defaultCard);
+  if (!a || !card || !a.cards || !a.cards.length) return null;
+  return a.cards.some(c => c.toLowerCase() === card.toLowerCase()) ? null
+    : `${a.name} does not play ${card}, so it cannot partner ${h ? h.name : 'that robot'} here. Its cards: ${a.cards.join(', ')}. Pick a robot that plays ${card}, or another card above.`;
+}
+
+// The system a robot's card is bid with (Match Control's cardSystems; GIB-BBO -> BBOGib); the card itself without one.
+function systemOfCard(e, card) { return (e && e.cardSystems && e.cardSystems[card]) || card; }
+const sameSystem = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+// A field file that names its robots' system ([BiddingSystem]): the robot in North, East and West should bid it,
+// or the table is not the day as played. Returns the warning, or null.
+function fieldSystemWarning() {
+  const sys = fieldMode() && field.summary && field.summary.system;
+  if (!sys) return null;
+  const h = engines.find(e => e.name === $('home').value);
+  const card = $('homeCard').value || (h && h.defaultCard);
+  if (!h || !card || sameSystem(systemOfCard(h, card), sys) || sameSystem(card, sys)) return null;
+  return `On that day the field's robots bid ${sys} ([BiddingSystem]); here they play ${card}. The boards are the same, the bidding around your robot is not quite the day's.`;
+}
+// The card a field table is played on when both robots have it: GIB-BBO, the card the robots of the daily events
+// share (the arena's choice, 2026-12-25), also on a day whose field bid another system.
+const FIELD_CARD = 'GIB-BBO';
+// A field table: the card all four seats play, picked for the requester -- FIELD_CARD when both robots play it, else a
+// card both play that bids the file's [BiddingSystem]. Called when the mode, a robot or the file changes; a card the
+// requester picks afterwards stays.
+function pickFieldCard() {
+  if (!fieldMode()) return;
+  const h = engines.find(e => e.name === $('home').value), a = engines.find(e => e.name === $('away').value);
+  if (!h || !h.cards || !h.cards.length) return;
+  const southPlays = c => !a || !a.cards || !a.cards.length || a.cards.some(x => x.toLowerCase() === c.toLowerCase());
+  const common = h.cards.filter(southPlays);
+  const sys = field.summary && field.summary.system;
+  const pick = common.find(c => c.toLowerCase() === FIELD_CARD.toLowerCase())
+    || (sys && common.find(c => sameSystem(systemOfCard(h, c), sys) || sameSystem(c, sys)));
+  if (pick && $('homeCard').value !== pick) { $('homeCard').value = pick; onCard(); }
+}
+
 function showReads() {
   const box = $('reads');
+  const problem = fieldCardProblem() || fieldSystemWarning();
+  $('fieldCardNote').hidden = !problem;
+  $('fieldCardNote').textContent = problem || '';
+  $('fieldCardNote').className = 'hint' + (fieldCardProblem() ? ' bad' : '');
+  // A field table: all four seats play the card of the robot in North, East and West, so there is no reading to show.
+  if (fieldMode()) { box.hidden = true; return; }
   const h = engines.find(e => e.name === $('home').value), a = engines.find(e => e.name === $('away').value);
   const cardOf = (e, side) => $(side + 'Card').value || (e && e.defaultCard) || '';
   const lines = [];
@@ -280,8 +346,109 @@ function showReads() {
   box.innerHTML = lines.length ? '<div class="rh">How each robot reads the other\'s card</div>' + lines.join('') : '';
 }
 
+// ---- One table against a field (?mode=field): the entrant South, the picked robot in the other three seats, on
+// every board of a field file, scored against the field's results. The server reads the file the same way
+// (MatchRequests.SummarizeField); SeatMatch reads it properly and has the last word.
+const fieldMode = () => $('modeField').checked;
+let field = { text: null, name: null, summary: null };
+
+function onMode() {
+  const f = fieldMode();
+  $('fieldIntro').hidden = !f;
+  // A table against a field is not announced on Discord (Match Control's DiscordPosts): the e-mail brings the result.
+  $('discordNote').hidden = f || !DISCORD_INVITE;
+  $('fieldBox').hidden = !f;
+  $('matchBoards').hidden = f;
+  $('awayCardBox').hidden = f;
+  $('vsMark').style.visibility = f ? 'hidden' : '';
+  $('homeLabel').textContent = f ? 'North, East and West' : 'Home team';
+  $('awayLabel').textContent = f ? 'Your robot (South)' : 'Away team';
+  $('homeCardLabel').textContent = f ? 'All four seats play' : 'Home plays';
+  if (f) pickFieldCard();
+  $('cardHint').firstChild.textContent = f
+    ? 'The card the robots in North, East and West play; your robot is told it plays it too, as their partner. '
+    : 'The system (convention card) each robot plays. Its default is first; a robot with one card has no choice. ';
+  showReads();
+}
+
+// A [Deal] written from North: one board's records may give it from different seats (MatchRequests.DealFromNorth).
+function dealFromNorth(deal) {
+  const d = deal.trim(), first = d[1] === ':' ? SEATS.indexOf(d[0].toUpperCase()) : -1;
+  const hands = first < 0 ? [] : d.slice(2).trim().split(/\s+/);
+  if (hands.length !== 4) return d.split(/\s+/).join(' ');
+  return 'N:' + [0, 1, 2, 3].map(i => hands[(i - first + 4) % 4].toUpperCase()).join(' ');
+}
+
+function summarizeField(text) {
+  const boards = [], results = new Map();
+  let scoring = null, playMode = null, system = null, ev = null, tags = {};
+  const flush = () => {
+    if (!Object.keys(tags).length) return;
+    scoring ??= tags.scoring?.trim() || null;
+    playMode ??= tags.playmode?.trim().toLowerCase() || null;
+    system ??= tags.biddingsystem?.trim() || null;
+    ev ??= tags.event?.trim() || null;
+    if (tags.deal) {
+      const key = dealFromNorth(tags.deal);
+      if (!boards.includes(key)) boards.push(key);
+      const contract = (tags.contract || '').trim();
+      const scored = /^pass$/i.test(contract) || (contract && (tags.result || '').trim());
+      const who = (tags.south || '').trim();
+      if (who) {
+        if (!results.has(who)) results.set(who, new Set());
+        if (scored) results.get(who).add(key);
+      }
+    }
+    tags = {};
+  };
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line) { flush(); continue; }
+    const m = /^\[(\w+) "(.*)"\]$/.exec(line);
+    if (!m) continue;
+    const name = m[1].toLowerCase();
+    if ((name === 'event' || name === 'board') && name in tags) flush();
+    tags[name] = m[2];
+  }
+  flush();
+  const complete = [...results.values()].filter(set => boards.every(b => set.has(b))).length;
+  const out = { boards: boards.length, entrants: results.size, complete, event: ev, system, playMode,
+                method: /^(mp|mps|matchpoints)$/i.test(scoring || '') ? 'matchpoints' : 'cross-IMP', warnings: [], error: null };
+  if (!boards.length) out.error = 'No boards with a [Deal] in that file. Is it a PBN file?';
+  else if (playMode === 'declare_only' || playMode === 'defend_only')
+    out.error = `This field was played ${playMode.replace('_', ' ')}: its tables started from a given auction, which ABRA cannot set up yet. Only a field played in full can be replayed.`;
+  else if (playMode && playMode !== 'full') out.error = `[PlayMode "${playMode}"] is not a way of playing ABRA knows.`;
+  else if (!results.size) out.error = 'That file holds no field: no record names a player in [South].';
+  else if (!complete) out.error = `None of the ${results.size} players in [South] has a result on every board, so there is no field to score against.`;
+  else if (boards.length > MAX_BOARDS) out.error = `The field has ${boards.length} boards; at most ${MAX_BOARDS} can be played.`;
+  if (!out.error) {
+    if (!scoring) out.warnings.push('The file has no [Scoring] tag, so it is scored as cross-IMP.');
+    if (!playMode) out.warnings.push('The file does not say how it was played ([PlayMode]), so it is taken as played in full. If it is a declare-only or defend-only day, pick another file: your table would be compared wrongly.');
+  }
+  return out;
+}
+
+async function onFieldFile() {
+  field = { text: null, name: null, summary: null };
+  const f = $('fieldPbn').files[0];
+  if (!f) { $('fieldNote').textContent = ''; return; }
+  if (f.size > MAX_BYTES) { $('fieldNote').innerHTML = '<span class="bad">That file is larger than 2 MB.</span>'; return; }
+  const text = await f.text();
+  const sum = summarizeField(text);
+  if (sum.error) { $('fieldNote').innerHTML = `<span class="bad">${esc(sum.error)}</span>`; return; }
+  field = { text, name: f.name, summary: sum };
+  $('fieldNote').innerHTML = `${esc(sum.event || f.name)}: ${sum.boards} board${sum.boards === 1 ? '' : 's'}, all of them played; `
+    + `${sum.complete} of the ${sum.entrants} tables played every board and are the field; scored ${sum.method}`
+    + (sum.system ? `; bidding system ${esc(sum.system)}` : '') + '.'
+    + sum.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('');
+  pickFieldCard();
+  showReads();
+}
+
 function onPick() {
-  fillCards('home'); fillCards('away'); onCard();
+  fillCards('home'); fillCards('away');
+  if (fieldMode()) pickFieldCard();
+  onCard();
   const notes = [$('home').value, $('away').value].map(n => engines.find(e => e.name === n)).filter(e => e && e.note).map(e => `${e.name}: ${e.note}`);
   $('engineNote').textContent = notes.join(' · ');
 }
@@ -518,6 +685,7 @@ function fail(text) { $('msg').innerHTML = `<span class="bad">${esc(text)}</span
 async function send(ev) {
   ev.preventDefault();
   if (REPLAY) return sendReplay();
+  if (fieldMode()) return sendField();
   const boards = Math.floor(+$('boards').value);
   const own = ownSource();
   if (!(boards >= 1 && boards <= MAX_BOARDS)) return fail(`Boards must be 1-${MAX_BOARDS}.`);
@@ -549,6 +717,31 @@ function whenAccepted(stream) {
   return (stream ? 'Once it is accepted it will be played and streamed live here.'
                  : 'Once it is accepted it will be played off the live page, without waiting for the match shown here.')
     + (DISCORD_INVITE ? ` Join our ${discordLink('Discord server')} to see when it starts and how it ends.` : '');
+}
+
+// A table against a field: the whole file, every board of it played; the server checks it again.
+async function sendField() {
+  if (!field.text) return fail('Choose the field file (a PBN with the field\'s results).');
+  if (fieldCardProblem()) return fail(fieldCardProblem());
+  if (!$('name').value.trim()) { $('name').focus(); return fail('Please give your name.'); }
+  const body = {
+    field: true, home: $('home').value, away: $('away').value, boards: field.summary.boards,
+    homeCard: $('homeCard').value || null, awayCard: $('homeCard').value || null,
+    name: $('name').value, contact: $('contact').value, comment: $('comment').value,
+    website: $('website').value, user: USER, pace: +$('pace').value, stream: $('stream').checked,
+    pbnName: field.name, pbn: field.text,
+  };
+  $('send').disabled = true; $('msg').textContent = 'Sending…';
+  try {
+    const r = await fetch('api/request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await r.text();
+    if (!r.ok) return fail(text || `The request failed (HTTP ${r.status}).`);
+    $('msg').innerHTML = `<span class="ok">Thank you! Your request for ${esc(body.away)} against the field of ${esc(field.summary.event || field.name)}, `
+      + `with ${esc(body.home)} (${esc(body.homeCard || 'its own system')}) in the other seats, is on the list below. ${whenAccepted(body.stream)}</span>`;
+    $('comment').value = '';
+    await loadList();
+  } catch (e) { fail('Could not reach the server. Please try again.'); }
+  finally { $('send').disabled = false; }
 }
 
 // A replay sends no teams, boards or file: the server takes them from the past match.
@@ -598,10 +791,14 @@ async function loadList() {
     const st = playing && x.stream === false ? 'Playing now, off the live page' : statusText(x);
     // Running: the live page. Filed in the past matches (pastId): that match's page, as /past/ links it.
     const href = playing ? (x.stream === false ? null : './') : x.pastId ? `past/${encodeURIComponent(x.pastId)}/` : null;
+    const match = x.field
+      ? `<span class="a">${esc(x.away)}</span> against the field${x.fieldEvent ? ` of ${esc(x.fieldEvent)}` : ''}`
+        + ` <span class="note">(${esc(x.home)}${x.homeCard ? `, ${esc(x.homeCard)}` : ''} in the other seats)</span>`
+      : `<span class="h">${esc(x.home)}</span>${x.homeCard ? ` <span class="note">(${esc(x.homeCard)})</span>` : ''}`
+        + ` v <span class="a">${esc(x.away)}</span>${x.awayCard ? ` <span class="note">(${esc(x.awayCard)})</span>` : ''}`;
     return `<tr><td class="when">${when(x.createdUtc)}</td>`
-      + `<td><span class="h">${esc(x.home)}</span>${x.homeCard ? ` <span class="note">(${esc(x.homeCard)})</span>` : ''}`
-      + ` v <span class="a">${esc(x.away)}</span>${x.awayCard ? ` <span class="note">(${esc(x.awayCard)})</span>` : ''}</td>`
-      + `<td>${x.boards}${x.replayOf ? ` <span class="note">replay of <a href="past/${encodeURIComponent(x.replayOf)}/">a past match</a></span>`
+      + `<td>${match}</td>`
+      + `<td>${x.boards}${x.field ? '' : x.replayOf ? ` <span class="note">replay of <a href="past/${encodeURIComponent(x.replayOf)}/">a past match</a></span>`
                     : x.pbnName ? ` <span class="note">from ${esc(x.pbnName)}</span>`
                     : x.seed ? ` <span class="note">seed ${esc(x.seed)}</span>` : ''}</td>`
       + `<td class="by">${esc(x.name)}</td>`
@@ -619,6 +816,10 @@ $('srcGen').addEventListener('change', onSource);
 $('srcPbn').addEventListener('change', onSource);
 $('srcPaste').addEventListener('change', onSource);
 $('pbn').addEventListener('change', onFile);
+$('fieldPbn').addEventListener('change', onFieldFile);
+$('modeMatch').addEventListener('change', onMode);
+$('modeField').addEventListener('change', onMode);
+if (new URLSearchParams(location.search).get('mode') === 'field') { $('modeField').checked = true; onMode(); }
 $('paste').addEventListener('input', onPaste);
 $('boards').addEventListener('input', () => { if (ownSource()?.text) $('fileNote').textContent = fileLine(); });
 // ?board=<a deal, PBN or a link>: open the form on that board, as if pasted.

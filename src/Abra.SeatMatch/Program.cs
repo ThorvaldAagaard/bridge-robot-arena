@@ -36,6 +36,8 @@ namespace Abra.SeatMatch
             if (args.Contains("--past-state")) return PastStateOnly(args);
             if (args.Contains("--replay")) return await MatchReplay.RunAsync(args);
             var opts = ParseArgs(args);
+            if (args.Contains("--show-cards"))
+                return await ShowCards.RunAsync(opts.Home, opts.Away, "Abra.SeatMatch cards", Console.Out, CancellationToken.None);
             CarryOver = (opts.CarryHome, opts.CarryAway);
 
             IReadOnlyList<MatchBoard> boards;
@@ -53,6 +55,18 @@ namespace Abra.SeatMatch
             {
                 Console.Error.WriteLine("Error: no boards to play.");
                 return 1;
+            }
+
+            // --field-scoring: the board file is a field, and the table is scored against it as it plays.
+            FieldScoring.FieldTable? field = null;
+            if (opts.FieldScoring)
+            {
+                try { field = LoadField(opts.PbnPath!, opts.EntrantSeat!.Value); }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException)
+                {
+                    Console.Error.WriteLine($"Error: {ex.Message}");
+                    return 1;
+                }
             }
 
             // --resume: the boards the earlier run finished are taken off the list, and their
@@ -105,6 +119,9 @@ namespace Abra.SeatMatch
                     TimePerBoard = opts.TimePerBoardSeconds > 0 ? TimeSpan.FromSeconds(opts.TimePerBoardSeconds) : null,
                     // Beside the PBN, so a --resume of this file finds the clocks of its boards.
                     ClockFile = string.IsNullOrWhiteSpace(opts.OutPath) ? null : ClockFileFor(opts.OutPath),
+                    Field = field,
+                    BoardDeals = field == null ? null
+                        : matchBoards.GroupBy(b => b.Number).ToDictionary(g => g.Key, g => g.First().DealString),
                 }
                 : null;
 
@@ -332,7 +349,8 @@ namespace Abra.SeatMatch
                     Console.WriteLine($"  Publishing: {watch.PublishUrl}" + (watch.Url == null ? pace : ""));
                 Console.WriteLine();
             }
-            PrintHeader(options, boards, outPath, pause.Usage, resume, askAboutVoids);
+            PrintHeader(options, boards, outPath, pause.Usage, resume, askAboutVoids,
+                field == null ? null : () => PrintField(field, matchBoards, options.Home));
 
             using var cts = new CancellationTokenSource();
             Console.CancelKeyPress += (_, e) =>
@@ -357,6 +375,9 @@ namespace Abra.SeatMatch
             int done = 0;
             // --report-live: boards with a result (both rooms) and void boards so far, carried ones included.
             int carried = resume?.Boards.Count ?? 0, livePlayed = carried, liveVoid = 0;
+            if (resume != null && field != null)
+                foreach (var b in resume.Boards)
+                    if (matchBoards.FirstOrDefault(m => m.Number == b.Number) is { } board) field.Board(board.DealString, b.OpenNs);
             if (resume != null) watch?.CarriedOver(resume.Boards.Count, homeTotal, awayTotal, resume.Boards);
             if (resume != null && opts.ResumePath != null) watch?.CarryClocks(ClockFileFor(opts.ResumePath));
             runClock.Start();
@@ -379,10 +400,19 @@ namespace Abra.SeatMatch
                     if (outcome.IsVoid || outcome.HomeImps == null) liveVoid++; else livePlayed++;
                     Console.WriteLine($"  LIVE {homeTotal} - {awayTotal} over {livePlayed} of {carried + boards.Count} boards, {liveVoid} void");
                 }
+                // The table against the field: the board's figure, and the running result for Match Control.
+                string? fieldTag = null;
+                if (field != null && !outcome.IsVoid && outcome.Open != null)
+                {
+                    double? points = field.Board(outcome.Board.DealString, outcome.Open.NsScore);
+                    fieldTag = FieldTag(field.Field, points);
+                    Console.WriteLine($"  FIELD {field.Standing().Describe()}"
+                        + $" (board {outcome.Board.Number}: {(points is double p ? FieldPoints(field.Field.Method, p) : "nothing to compare with")})");
+                }
                 // A void board still gets whichever room DID finish written out -- that record
                 // is the evidence for the failure, and throwing it away would make the defect
                 // harder to reproduce, not easier.
-                if (outcome.Open != null) AppendPbn(pbn, outcome.Board, outcome.Open, options, opts, outcome.HomeImps);
+                if (outcome.Open != null) AppendPbn(pbn, outcome.Board, outcome.Open, options, opts, outcome.HomeImps, fieldTag);
                 if (outcome.Closed != null) AppendPbn(pbn, outcome.Board, outcome.Closed, options, opts, outcome.HomeImps);
                 if (outcome.Open != null) alertCheck.Add(outcome.Open, options);
                 if (outcome.Closed != null) alertCheck.Add(outcome.Closed, options);
@@ -471,6 +501,8 @@ namespace Abra.SeatMatch
             WriteTimingJson(outPath, result);
             package?.MarkComplete();
             PrintSummary(result, options, outPath, pause, resume, replays);
+            // FIELD RESULT: the table's final standing, which Match Control keeps as the match's result.
+            if (field != null) Console.WriteLine($"  FIELD RESULT {field.Standing().Describe(final: true)}");
             PrintModelsAnswered();
             await AuditMatch(opts, outPath, package, cts.Token);
             // Last, so the calls our model misreads are not scrolled away by the audit. The started
@@ -500,6 +532,73 @@ namespace Abra.SeatMatch
         /// the spec's labelled form, "NS 6" or "EW 6". The home team sits North-South in the Open room, so there NS gets
         /// the home team's IMPs and in the Closed room the away team's. A board with no IMPs (0) is "NS 0".
         /// </summary>
+        /// <summary>
+        /// Reads a field PBN (--field-scoring) for a table at <paramref name="seat"/>. Refused: a field played from a
+        /// preset auction or contract (<c>[PlayMode]</c> declare_only / defend_only), which a table here cannot
+        /// reproduce, and a field in which nobody played every board, which leaves nothing to compare with.
+        /// </summary>
+        internal static FieldScoring.FieldTable LoadField(string path, PbnPlayer seat)
+        {
+            var field = FieldScoring.Read(File.ReadAllText(path), seat);
+            if (!field.FullPlay)
+                throw new InvalidOperationException($"{Path.GetFileName(path)} is a {field.PlayMode!.Replace('_', ' ')} field ([PlayMode \"{field.PlayMode}\"]): "
+                    + "its tables started from a given auction, which SeatMatch cannot preset yet. Only a field played in full can be scored.");
+            if (field.Records.Count == 0)
+                throw new InvalidOperationException($"{Path.GetFileName(path)} holds no results to score against: no record names an entrant in [{SeatTag(seat)}].");
+            if (field.Complete.Count == 0)
+                throw new InvalidOperationException($"{Path.GetFileName(path)}: none of its {field.Entrants.Count} entrants has a result on every board, so there is no field to score against.");
+            return new FieldScoring.FieldTable(field);
+        }
+
+        private static string SeatTag(PbnPlayer seat) => seat switch { PbnPlayer.N => "North", PbnPlayer.E => "East", PbnPlayer.W => "West", _ => "South" };
+
+        /// <summary>The field, under the header: what it is, how it is scored, and what this run plays of it.</summary>
+        private static void PrintField(FieldScoring.FieldTable table, IReadOnlyList<MatchBoard> boards, TeamSpec? around = null)
+        {
+            var f = table.Field;
+            Console.WriteLine($"  Field: {f.Event ?? "the board file"} -- {f.Entrants.Count} entrant{(f.Entrants.Count == 1 ? "" : "s")} at {SeatTag(f.EntrantSeat)}, "
+                + $"{f.Complete.Count} with every board; scored {(f.Method == FieldScoring.Mp ? "by matchpoints" : "cross-IMP")}"
+                + (f.MethodStated ? "" : " (the file has no [Scoring], so IMPs)")
+                + (f.BiddingSystem != null ? $", bidding system {f.BiddingSystem}" : "")
+                + (f.PlayMode == null ? "; the file does not say how it was played ([PlayMode]), so it is taken as played in full" : ""));
+            int outside = boards.Count(b => !table.Contains(b.DealString));
+            var played = boards.Select(b => FieldScoring.DealKey(b.DealString)).ToHashSet();
+            int missing = f.Boards.Count(d => !played.Contains(d));
+            if (outside > 0) Console.WriteLine($"  {outside} board{(outside == 1 ? "" : "s")} of this run {(outside == 1 ? "is" : "are")} not in the field and score nothing.");
+            if (missing > 0) Console.WriteLine($"  {missing} board{(missing == 1 ? "" : "s")} of the field {(missing == 1 ? "is" : "are")} not played: the table gets board figures but no place in the field.");
+            // The field's robots bid what [BiddingSystem] names; robots that bid another system do not replay the day.
+            if (f.BiddingSystem is { } fieldSystem && around != null && !SameSystem(fieldSystem, around))
+                Console.WriteLine($"  WARNING: the field's robots bid {fieldSystem} ([BiddingSystem]), but {around.Name} bids {around.SharedSystem ?? around.SystemName} here: "
+                    + "the table is not the day as played, and its score against the field means less.");
+        }
+
+        /// <summary>Whether <paramref name="team"/> bids <paramref name="system"/>: its system (BBOGib) or its card's (GIB-BBO -> BBOGib).</summary>
+        private static bool SameSystem(string system, TeamSpec team)
+        {
+            bool Same(string? s) => s != null && string.Equals(s, system, StringComparison.OrdinalIgnoreCase);
+            return Same(team.SystemName) || Same(team.SharedSystem)
+                || (team.SharedSystem != null && Same(global::SeatApiSystems.SystemFor(team.SharedSystem)));
+        }
+
+        /// <summary>A board figure for a person: "+1.25 IMPs" or "62.5%".</summary>
+        internal static string FieldPoints(string method, double points) => method == FieldScoring.Mp
+            ? points.ToString("0.0", CultureInfo.InvariantCulture) + "%"
+            : points.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " IMPs";
+
+        /// <summary>
+        /// The board's figure against the field as a PBN tag on the table's record: <c>[ScoreIMP "NS 1.25"]</c> (labelled
+        /// by the side that gains, as PBN 2.1 section 4.2.2 allows) or <c>[ScorePercentage "NS 62.5"]</c> (the entrant's
+        /// side). Null when the board has no figure.
+        /// </summary>
+        internal static string? FieldTag(FieldScoring.Field field, double? points)
+        {
+            if (points is not double p) return null;
+            string side = field.EntrantSeat.IsNorthSouth() ? "NS" : "EW", other = side == "NS" ? "EW" : "NS";
+            if (field.Method == FieldScoring.Mp)
+                return $"[ScorePercentage \"{side} {p.ToString("0.0", CultureInfo.InvariantCulture)}\"]";
+            return $"[ScoreIMP \"{(p >= 0 ? side : other)} {Math.Abs(p).ToString("0.00", CultureInfo.InvariantCulture)}\"]";
+        }
+
         internal static void AppendScoreImp(StringBuilder sb, string room, int? homeImps)
         {
             if (homeImps is not int home) return;
@@ -651,7 +750,7 @@ namespace Abra.SeatMatch
 
         private static void PrintHeader(
             MatchOptions options, IReadOnlyList<MatchBoard> boards, string outPath, string? pauseUsage = null,
-            ResumedMatch? resume = null, bool askAboutVoids = false)
+            ResumedMatch? resume = null, bool askAboutVoids = false, Action? printField = null)
         {
             Console.WriteLine(Abra.Shared.AbraInfo.Title);
             Console.WriteLine($"Abra.SeatMatch -- {options.Home.Name} vs {options.Away.Name}");
@@ -702,6 +801,7 @@ namespace Abra.SeatMatch
             if (options.Duplicate)
                 Console.WriteLine($"  IMPs are from {options.Home.Name}'s side (+ = {options.Home.Name} gains); Score is {options.Home.Name}-{options.Away.Name} in IMPs so far"
                     + (HasCarryOver ? $", carry-over {Imps(CarryOver.Home)}-{Imps(CarryOver.Away)} included." : "."));
+            printField?.Invoke();
             Console.WriteLine();
             Console.WriteLine(options.Duplicate
                 ? "  Board  Open room                      Closed room                     IMPs    Score    Time  Progress"
@@ -1113,7 +1213,7 @@ namespace Abra.SeatMatch
 
         /// <param name="homeImps">The board's IMPs from the home team's side once both rooms are played, for the
         /// standard <c>[ScoreIMP]</c> tag (PBN 2.1 section 4.2.2); null = not known yet (one room so far, or void).</param>
-        private static void AppendPbn(StringBuilder sb, MatchBoard board, RoomResult room, MatchOptions options, Options opts, int? homeImps = null)
+        private static void AppendPbn(StringBuilder sb, MatchBoard board, RoomResult room, MatchOptions options, Options opts, int? homeImps = null, string? fieldTag = null)
         {
             var game = room.Game;
             var table = room.Table;
@@ -1142,11 +1242,11 @@ namespace Abra.SeatMatch
             sb.Append("[Vulnerable \"").Append(game.Vulnerable.ToPbnString()).AppendLine("\"]");
             sb.Append("[Deal \"").Append(game.Deal!.ToPbnDealString()).AppendLine("\"]");
 
-            AppendResultAndPlay(sb, room, homeImps, includeNotes: !opts.NoExplanations);
+            AppendResultAndPlay(sb, room, homeImps, includeNotes: !opts.NoExplanations, fieldTag);
         }
 
         /// <summary>The rest of a record, from the result to the times: what does not depend on who played.</summary>
-        internal static void AppendResultAndPlay(StringBuilder sb, RoomResult room, int? homeImps, bool includeNotes)
+        internal static void AppendResultAndPlay(StringBuilder sb, RoomResult room, int? homeImps, bool includeNotes, string? fieldTag = null)
         {
             var game = room.Game;
             var table = room.Table;
@@ -1161,6 +1261,7 @@ namespace Abra.SeatMatch
                 sb.AppendLine("[Result \"\"]");
                 sb.AppendLine("[Score \"NS 0\"]");
                 AppendScoreImp(sb, room.Room, homeImps);
+                if (fieldTag != null) sb.AppendLine(fieldTag);
             }
             else
             {
@@ -1170,6 +1271,7 @@ namespace Abra.SeatMatch
                 sb.Append("[Result \"").Append(table.Tricks).AppendLine("\"]");
                 sb.Append("[Score \"NS ").Append(table.NsScore).AppendLine("\"]");
                 AppendScoreImp(sb, room.Room, homeImps);
+                if (fieldTag != null) sb.AppendLine(fieldTag);
             }
 
             // The explanations are half of what a mixed table is for: an opposing convention
@@ -1669,7 +1771,8 @@ namespace Abra.SeatMatch
                 // the file the same way (distinct boards), so --start/--boards mean the same there.
                 var seenDeals = new HashSet<string>(StringComparer.Ordinal);
                 var withDeal = games.Where(g => g.Deal != null).ToList();
-                var usable = withDeal.Where(g => seenDeals.Add(g.Deal!.ToPbnDealString())).ToList();
+                // Written from North: one board's records may give the deal from different seats (a field file does).
+                var usable = withDeal.Where(g => seenDeals.Add(FieldScoring.DealKey(g.Deal!))).ToList();
                 if (usable.Count == 0)
                     throw new InvalidOperationException($"{opts.PbnPath} contains no board with a [Deal].");
                 if (usable.Count < withDeal.Count)
@@ -1757,6 +1860,8 @@ namespace Abra.SeatMatch
             public string? ResultsJsonPath;
             public bool SingleRoom;
             public PbnPlayer? EntrantSeat;
+            /// <summary>--field-scoring: score the field table against the results in the --pbn file (FieldScoring).</summary>
+            public bool FieldScoring;
             public bool ParallelRooms;
             public bool IndependentRooms;
             public bool Archive;
@@ -1868,9 +1973,9 @@ namespace Abra.SeatMatch
             "--away", "--away-kind", "--away-name", "--away-system", "--away-engine", "--away-param", "--away-shared-system", "--away-shared-carding", "--away-own-carding", "--away-reads-carding",
             "--home-closed", "--away-closed", "--home-play", "--away-play", "--home-token-env", "--away-token-env", "--home-withhold-alerts", "--away-withhold-alerts", "--home-card-chosen", "--away-card-chosen",
 
-            "--single-room", "--parallel-rooms", "--independent-rooms", "--entrant-seat", "--archive", "--no-explanations", "--timeout", "--time-per-board",
+            "--single-room", "--parallel-rooms", "--independent-rooms", "--entrant-seat", "--field-scoring", "--archive", "--no-explanations", "--timeout", "--time-per-board",
             "--stop-on-error", "--pause-file", "--no-pause-key", "--no-replay-prompt", "--pause-on-failure", "--resume", 
-            "--write-boards", "--past-state", "--replay", "--match-id",
+            "--write-boards", "--past-state", "--replay", "--match-id", "--show-cards",
             "--service-logs", "--no-service-logs", "--no-package", "--no-audit", "--auditor", "--report-dir", "--report-label", "--report-live",
 
             "--home-engine-config", "--away-engine-config", "--home-engine-pair", "--away-engine-pair",
@@ -2012,8 +2117,10 @@ namespace Abra.SeatMatch
                     case "--no-package": o.NoPackage = true; break;
                     case "--report-dir": o.ReportDir = Path.GetFullPath(CliArgs.RequireValue(args, ref i)); break;
                     case "--report-label": o.ReportLabel = CliArgs.RequireValue(args, ref i); break;
+                    case "--show-cards": break;   // handled in Main
                     case "--no-audit": o.NoAudit = true; break;
                     case "--report-live": o.ReportLive = true; break;
+                    case "--field-scoring": o.FieldScoring = true; break;
                     case "--auditor": o.AuditorPath = CliArgs.RequireValue(args, ref i); break;
                     case "-v":
                     case "--verbose": o.Verbose = true; break;
@@ -2110,6 +2217,8 @@ namespace Abra.SeatMatch
                 CliArgs.Fail("--independent-rooms lets the two rooms run apart; --single-room plays one.");
             if (o.EntrantSeat != null && (o.SingleRoom || o.ParallelRooms || o.HomeClosedUrl != null || o.AwayClosedUrl != null))
                 CliArgs.Fail("--entrant-seat plays ONE room (a field table), so --single-room, --parallel-rooms, --home-closed and --away-closed do not apply.");
+            if (o.FieldScoring && (o.EntrantSeat == null || o.PbnPath == null))
+                CliArgs.Fail("--field-scoring scores a field table (--entrant-seat) against the results in its board file (--pbn <field.pbn>); it needs both.");
             if ((o.CarryHome != 0 || o.CarryAway != 0) && (o.SingleRoom || o.EntrantSeat != null))
                 CliArgs.Fail("--carry-over is IMPs carried into a two-room match; --single-room and --entrant-seat score no IMPs.");
             if (o.SingleRoom && (o.HomeClosedUrl != null || o.AwayClosedUrl != null))
@@ -2395,6 +2504,11 @@ Running
                       the other three, one room, NS score per board -- the table a daily event
                       seats an engine entrant at. HOME's seats are sent what the browser's seat
                       loop sends: the entrant is read through HOME's system and not as external
+  --field-scoring     with --entrant-seat and --pbn: the board file is a FIELD -- many tables'
+                      results of the same boards, the entrant named in the --entrant-seat tag --
+                      and the table is scored against it, cross-IMP or matchpoints as its
+                      [Scoring] says, on the live page, in the PBN and in a FIELD line at the end.
+                      A file with [PlayMode] declare_only or defend_only is refused
   --single-room       play the Open room only. Halves the time, but the result is a score
                       total, not IMPs -- there is nothing to compare it against
   --parallel-rooms    play both rooms at once. The biggest speed dial here, but it doubles the

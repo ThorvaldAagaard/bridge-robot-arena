@@ -477,6 +477,24 @@ namespace Abra.LiveHost
             return true;
         }
 
+        /// <summary>
+        /// A field table's result for the past matches, from its state's <c>field</c> (SeatMatch --field-scoring):
+        /// "+12.40 IMPs, 5th of 38", or "+3.10 IMPs, 5 of 8 boards" when it did not play every board. Null without one.
+        /// </summary>
+        internal static string? FieldResult(JsonObject? field)
+        {
+            if (field == null || field["text"]?.ToString() is not { Length: > 0 } text) return null;
+            if (field["finished"]?.GetValue<bool>() == true && field["rank"] is JsonNode rank)
+                return $"{text}, {Ordinal((int)Num(rank))} of {(int)Num(field["of"])}";
+            return $"{text}, {(int)Num(field["played"])} of {(int)Num(field["boards"])} boards";
+        }
+
+        private static string Ordinal(int n)
+        {
+            int t = n % 100;
+            return n + (t is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
+        }
+
         private string Describe() => _table == null
             ? "no match"
             : $"{_table["home"]} {_table["homeImps"]} - {_table["awayImps"]} {_table["away"]}, {_table["boardsDone"]} of {_table["boardsTotal"]} boards";
@@ -1204,7 +1222,8 @@ namespace Abra.LiveHost
             lock (_gate)
             {
                 var entry = _past.FirstOrDefault(p => p.Id == id);
-                if (entry == null || entry.Recorded == true || ReadPast(id) is not { } file) return null;
+                // A field table is no match to replay: its file holds one table, and the field it was scored against is not kept.
+                if (entry == null || entry.Recorded == true || entry.Field != null || ReadPast(id) is not { } file) return null;
                 if (file["pbnText"] is not JsonValue v || !v.TryGetValue(out string? pbn) || string.IsNullOrEmpty(pbn)) return null;
                 string pbnName = file["pbnName"] is JsonValue n && n.TryGetValue(out string? fileName) && !string.IsNullOrEmpty(fileName)
                     ? fileName : $"{RobotName(entry.Home)}-vs-{RobotName(entry.Away)}.pbn";
@@ -1341,6 +1360,8 @@ namespace Abra.LiveHost
             public double HomeImps { get; set; }
             public double AwayImps { get; set; }
             public long HomeScore { get; set; }
+            /// <summary>A field table's result against the field ("+12.40 IMPs, 5th of 38"); null for any other match.</summary>
+            public string? Field { get; set; }
             public int Boards { get; set; }
             /// <summary>Unix milliseconds.</summary>
             public long FinishedAt { get; set; }
@@ -1531,6 +1552,7 @@ namespace Abra.LiveHost
                 HomeImps = Num(table["homeImps"]) + Num(table["carryHome"]),
                 AwayImps = Num(table["awayImps"]) + Num(table["carryAway"]),
                 HomeScore = (long)Num(table["homeScore"]),
+                Field = FieldResult(table["field"] as JsonObject),
                 Boards = boards,
                 FinishedAt = finishedAt,
                 HasPbn = pbnText != null,
@@ -1790,7 +1812,10 @@ namespace Abra.LiveHost
                 foreach (var (name, count) in robots)
                     sb.Append($"<option value=\"{Html(name)}\">{Html(name)} ({count})</option>");
                 sb.Append("</select> <label for=\"against\">against</label> <select id=\"against\" disabled><option value=\"\">Any robot</option>");
-                sb.Append($"</select> <span id=\"shown\">{list.Count} matches</span></div><div id=\"stats\" class=\"stats\" hidden></div>");
+                // Which kind: team matches, or tables against a field (MatchJob.EntrantSeat), kept in ?kind=.
+                sb.Append("</select> <label for=\"kind\">Show</label> <select id=\"kind\"><option value=\"\">All matches</option>"
+                          + "<option value=\"match\">Team matches</option><option value=\"field\">Tables against a field</option></select>");
+                sb.Append($" <span id=\"shown\">{list.Count} matches</span></div><div id=\"stats\" class=\"stats\" hidden></div>");
 
                 sb.Append("<table><thead><tr><th>Finished</th><th>Match</th><th class=\"num\">Result</th><th class=\"num boards\">Boards</th><th class=\"pbn\">PBN / replay</th></tr></thead><tbody>");
                 foreach (var p in list)
@@ -1798,6 +1823,7 @@ namespace Abra.LiveHost
                     string href = Uri.EscapeDataString(p.Id) + "/";
                     string result = p.Duplicate
                         ? $"<span class=\"h\">{ImpText(p.HomeImps)}</span> &ndash; <span class=\"a\">{ImpText(p.AwayImps)}</span>"
+                        : p.Field != null ? $"<span class=\"a\" title=\"Against the field\">{Html(p.Field)}</span>"
                         : $"N/S {(p.HomeScore > 0 ? "+" : "")}{p.HomeScore}";
                     string status = string.IsNullOrEmpty(p.Status) || p.Status == "Final" ? "" : $" ({Html(p.Status)})";
                     string title = string.IsNullOrEmpty(p.Title) ? "" : $"<span class=\"title\">{Html(p.Title)}</span>";
@@ -1806,9 +1832,9 @@ namespace Abra.LiveHost
                     string pbn = p.HasPbn == false
                         ? "<td class=\"pbn\"></td>"
                         : $"<td class=\"pbn\"><a class=\"dl\" href=\"{href}match.pbn\" download title=\"Download the match's PBN\">&#x2B73; PBN</a> "
-                          + (p.Recorded == true ? "</td>" :
+                          + (p.Recorded == true || p.Field != null ? "</td>" :
                              $"<a class=\"dl\" href=\"../request?replay={Uri.EscapeDataString(p.Id)}\" title=\"Ask for this match to be played again: the same robots and boards\">&#x21BB; Replay</a></td>");
-                    sb.Append($"<tr data-href=\"{href}\" data-home=\"{Robot(p, p.Home)}\" data-away=\"{Robot(p, p.Away)}\" data-boards=\"{p.Boards}\"{Imps(p)}><td class=\"when\" data-ms=\"{p.FinishedAt}\"></td>")
+                    sb.Append($"<tr data-href=\"{href}\" data-home=\"{Robot(p, p.Home)}\" data-away=\"{Robot(p, p.Away)}\" data-boards=\"{p.Boards}\"{Imps(p)} data-kind=\"{(p.Field != null ? "field" : "match")}\"><td class=\"when\" data-ms=\"{p.FinishedAt}\"></td>")
                       .Append($"<td class=\"match\"><a href=\"{href}\"><span class=\"h\">{Html(p.Home)}</span> vs <span class=\"a\">{Html(p.Away)}</span></a>{status}{title}</td>")
                       .Append($"<td class=\"num\">{result}</td><td class=\"num boards\">{p.Boards}</td>{pbn}</tr>");
                 }
@@ -1826,7 +1852,7 @@ namespace Abra.LiveHost
                 });
                 // Robot filter: the matches of one robot, or of two against each other. Kept in ?robot= and &against=, so a
                 // filtered list can be linked.
-                const pick = document.getElementById("robot"), against = document.getElementById("against");
+                const pick = document.getElementById("robot"), against = document.getElementById("against"), kind = document.getElementById("kind");
                 if (pick) {
                   const rows = [...document.querySelectorAll("tbody tr[data-href]")];
                   const shown = document.getElementById("shown");
@@ -1896,11 +1922,11 @@ namespace Abra.LiveHost
                     }
                   };
                   const apply = () => {
-                    const r = pick.value.toLowerCase(), v = against.value.toLowerCase();
+                    const r = pick.value.toLowerCase(), v = against.value.toLowerCase(), k = kind.value;
                     const list = [];
                     for (const tr of rows) {
                       const other = r ? opponent(tr, r) : "";
-                      const on = !r || (other !== null && (!v || other.toLowerCase() === v));
+                      const on = (!r || (other !== null && (!v || other.toLowerCase() === v))) && (!k || tr.dataset.kind === k);
                       tr.hidden = !on;
                       if (on) list.push(tr);
                     }
@@ -1908,13 +1934,15 @@ namespace Abra.LiveHost
                     showStats(r, list);
                     shown.textContent = n + (n === 1 ? " match" : " matches");
                     const u = new URL(location.href);
-                    for (const [key, select] of [["robot", pick], ["against", against]])
+                    for (const [key, select] of [["robot", pick], ["against", against], ["kind", kind]])
                       if (select.value) u.searchParams.set(key, select.value); else u.searchParams.delete(key);
                     history.replaceState(null, "", u);
                   };
                   const want = new URLSearchParams(location.search);
                   choose(pick, want.get("robot"));
                   fillAgainst(want.get("against"));
+                  choose(kind, want.get("kind"));
+                  kind.addEventListener("change", apply);
                   pick.addEventListener("change", () => { fillAgainst(against.value); apply(); });
                   against.addEventListener("change", apply);
                   apply();

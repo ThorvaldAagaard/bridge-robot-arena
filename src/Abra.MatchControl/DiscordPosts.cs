@@ -74,6 +74,8 @@ namespace Abra.MatchControl
         /// </summary>
         internal static string? Due(MatchJob job, IReadOnlyCollection<string> posted, string? publishUrl, DateTime utc)
         {
+            // A table against a field is a robot author's own test, not a match: never on Discord (the arena's choice, 2026-12-25).
+            if (job.EntrantSeat != null) return null;
             if (!posted.Contains(Start))
             {
                 bool onPage = job.OnAir || (job.Stream && !string.IsNullOrEmpty(publishUrl));

@@ -17,6 +17,11 @@ You do not need to install anything to see the robots play. Thorvald Aagaard run
 - **[Watch the matches live](https://brill-live.aalborgdata.dk/)**, or replay the finished ones.
 - **[Request a match](https://brill-live.aalborgdata.dk/request):** pick any two robots on the list, with new boards or your own.
   It is free and needs no account. Requests are reviewed by hand, so yours may wait a while.
+- **[Play one table against a field](https://brill-live.aalborgdata.dk/request?mode=field):** upload a field file: a PBN with
+  many tables' results of the same boards, each table's player in South, such as the field file of a daily event. Your robot
+  plays South, the robot you pick plays the other three seats, every board is played, and your table is scored against the
+  field by cross-IMPs or matchpoints, as the file says. The result and your place in the field show on the live page. A field
+  that was played declare-only or defend-only cannot be used yet.
 
 That arena continues. Install ABRA if you want to run matches yourself.
 
@@ -244,6 +249,12 @@ A program can create the matches and read the results: [docs/MatchApi.md](docs/M
 
 A **round robin** is the one kind ABRA makes itself: tick the robots, and every pair plays one match. Its page shows the table with
 all results, what is playing now, and any match that needs your help.
+
+### Check the cards before a match
+
+The page **Cards** shows, for two robots, the card each one plays, what each is told about the other, and whether that is the
+card the other really plays. It asks both robots first, as a match does, so it shows what will be sent. Choose a card for a robot
+to see the match with that card. Look for *different* and *none*: there a robot reads its opponents as something they do not play.
 
 ### Show a match that has been played
 

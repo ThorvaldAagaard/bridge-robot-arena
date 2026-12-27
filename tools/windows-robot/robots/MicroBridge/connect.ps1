@@ -3,26 +3,17 @@
 #
 # Micro Bridge reads its settings from MB.INI beside the program, so each seat plays from a copy in a folder of its own. It starts from
 # the maker's own settings for tournaments (the folder TournametSet), with this seat, the table's address and the two systems written in.
-# A system is a set of files named *.XXX in the folder bidsys. MXX and XXM are the maker's own for an unknown robot (MXX: how Micro Bridge
-# bids; XXM: how it reads the other side), and MWB and WBM for WBridge5.
+# A system is a set of files named *.XXX in the folder bidsys. It plays MXX and XXM against every robot (MXX: how Micro Bridge bids; XXM:
+# how it reads the other side): the maker's own tournament system, which its maker says is the best debugged and the strongest.
 param([Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$Seat, [Parameter(Mandatory)][string]$Folder, [int]$PlayLevel = 8)
 $Robot = 'MicroBridge'
 . (Join-Path $PSScriptRoot '..\shared.ps1')
 
-# You can make better ones for other robots in Micro Bridge's own editor, NormalSet\BIN\Bsc.exe. Give them the names below, and they are used.
 $opponent = $env:ABRA_OPPONENT
-$pairs = @{
-    WBridge5 = 'MWB', 'WBM'; QPlus = 'MWB', 'WBM'; Brill = 'MBL', 'BLM'; BBA = 'MBA', 'BAM'; BEN = 'MBE', 'BEM'; Lia = 'MLI', 'LIM'
-    GIB = 'MGB', 'GBM'; BBOBen = 'MGB', 'GBM'; BridgeBaron = 'MGB', 'GBM'; Rusty = 'MGB', 'GBM'; DownTwo = 'MGB', 'GBM'; Creole = 'MGB', 'GBM'
-    PowerShark = 'MSH', 'SHM'; Pidgin = 'MPI', 'PIM'; RaysBridgeGame = 'MRA', 'RAM'; RoboBridge = 'MRO', 'ROM'; BRL = 'MBR', 'BRM'; Meadowlark = 'MML', 'MLM'
-}
-$ours, $theirs, $systems = $null
-foreach ($pair in @(if ($opponent -and $pairs.ContainsKey($opponent)) { , $pairs[$opponent] }) + , @('MXX', 'XXM')) {
-    $tournament = Join-Path $Folder "TournametSet\$(if ($pair[0] -eq 'MWB') { 'vsWbridge' } else { 'vsOtherRobot' })"
-    $systems = (Join-Path $tournament 'bidsys'), (Join-Path $Folder 'NormalSet\bidsys') |
-        Where-Object { (Test-Path -LiteralPath "$_\CONVEN.$($pair[0])") -and (Test-Path -LiteralPath "$_\CONVEN.$($pair[1])") } | Select-Object -First 1
-    if ($systems) { $ours, $theirs = $pair; break }
-}
+$ours, $theirs = 'MXX', 'XXM'
+$tournament = Join-Path $Folder 'TournametSet\vsOtherRobot'
+$systems = (Join-Path $tournament 'bidsys'), (Join-Path $Folder 'NormalSet\bidsys') |
+    Where-Object { (Test-Path -LiteralPath "$_\CONVEN.$ours") -and (Test-Path -LiteralPath "$_\CONVEN.$theirs") } | Select-Object -First 1
 if (-not $systems) { Stop-WithError "the systems MXX and XXM are not in $tournament\bidsys." }
 
 # ---- The seat's folder ---------------------------------------------------------------------------------------------------------

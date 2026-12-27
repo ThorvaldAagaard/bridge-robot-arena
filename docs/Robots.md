@@ -14,7 +14,7 @@ install it** and **how to start it** for ABRA.
 | [Ray's Bridge Game](#rays-bridge-game) | See its page | [raysbridgegame.com](https://raysbridgegame.com/) | On Windows, with a script from ABRA |
 | [Shark Bridge](#shark-bridge) (PowerShark) | See its page | [thesharkbridgecompany.com](https://www.thesharkbridgecompany.com/shark-bridge-game) | On Windows, with a script from ABRA |
 | [Q-Plus Bridge](#q-plus-bridge) | Costs money; there is a trial version | [q-plus.com](https://www.q-plus.com/engl/home_f.htm) | On Windows, with a script from ABRA |
-| [Micro Bridge](#micro-bridge) | Expected to become open source | Its home page does not answer at the moment. [About it](https://www.computerbridge.se/micro-bridge-13/) | On Windows, with a script from ABRA |
+| [Micro Bridge](#micro-bridge) | Free | Docker downloads it. [Its home page](https://www.jcbl.or.jp/home/enjoy/microbridge/tabid/1837/Default.aspx) (in Japanese) | In Docker, with one command, or on Windows, with a script from ABRA |
 | [GIB](#gib) | No longer sold | You must have it already | On Windows, with a script from ABRA |
 
 **For these you must ask the author:**
@@ -227,15 +227,30 @@ powershell -ExecutionPolicy Bypass -File robots\QPlus\start.ps1 -Folder "C:\QBRI
 
 ## Micro Bridge
 
-World champion in 2019.
+World champion in 2019. Open source (MIT licence), from the
+[Japan Contract Bridge League](https://www.jcbl.or.jp/home/enjoy/microbridge/tabid/1837/Default.aspx); the page is in Japanese for now.
 
-**Get it:** it is expected to become open source, but its home page does not answer at the moment.
-[computerbridge.se](https://www.computerbridge.se/micro-bridge-13/) tells about it. The script is for version 14, with the folders `NormalSet`
-and `TournametSet` (it is spelled so).
+**Get, install and start it:** you need [Docker](https://docs.docker.com/get-docker/). This command does the rest, with no Windows and no
+download from the home page:
 
-**Install it:** unpack it to a folder, for example `C:\mbridge14`.
+```
+docker run -d --restart unless-stopped --name micro-bridge -p 8080:8080 ghcr.io/thorvaldaagaard/micro-bridge:latest
+```
 
-**Start it:**
+| | |
+|---|---|
+| Address in ABRA | `http://localhost:8080`, for both rooms |
+| Systems | It tells ABRA which ones it plays: `MicroBridge`, its own, if you choose none |
+| Needs | An ordinary PC processor (amd64). On ARM it runs, but slowly |
+| How hard it thinks | 9 of 9. An opening lead can take more than a minute. For faster matches, add `-e MB_PLAY_LEVEL=8` to the command |
+
+It explains every call and alerts the artificial ones. It finds out who its opponents are by itself, and reads each with a system made for
+them. [Its repository](https://github.com/ThorvaldAagaard/Micro-bridge) tells more, and has the maker's guides in English.
+
+### Micro Bridge on Windows
+
+You can also run the Windows program, Micro Bridge 14, with a script from ABRA. Download it from the home page above; it has the folders
+`NormalSet` and `TournametSet` (it is spelled so). Unpack it to a folder, for example `C:\mbridge14`, and start it:
 
 ```
 powershell -ExecutionPolicy Bypass -File robots\MicroBridge\start.ps1 -Folder "C:\mbridge14"
@@ -247,8 +262,7 @@ powershell -ExecutionPolicy Bypass -File robots\MicroBridge\start.ps1 -Folder "C
 | `-PlayLevel` | How hard it thinks, 1 to 9. Without it: 8. 9 plays a little better, and takes three times as long |
 | System | `MicroBridge`, its own |
 
-It reads WBridge5 and Q-Plus with a system made for WBridge5, and all others with the maker's system for an unknown robot. You can make better
-ones in its own editor, `NormalSet\BIN\Bsc.exe`; [connect.ps1](../tools/windows-robot/robots/MicroBridge/connect.ps1) has the names to give them.
+It plays the maker's tournament system, `MXX`, against every robot: its maker says it is the best debugged and the strongest.
 
 ## GIB
 

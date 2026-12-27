@@ -98,6 +98,20 @@ namespace Abra.MatchControl.Tests
             Assert.Equal("Redoublet", CardAlignment.For(Added("Other"), redoublet, "Redoublet", new(new[] { "GIB-BBO", "Redoublet" }, false)).Told);
             Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("Redoublet", "GIB"));
             Assert.Equal("GIB-BBO", SeatApi.OpponentCards.RoboBridgeCard("Redoublet", "GIB"));
+            Assert.Equal("CardBot-RL", SeatApi.OpponentCards.RoboBridgeCard("CardBot", "BEN"));   // its own card, not its readAs robot's
+        }
+
+        /// <summary>Unknown to ABRA, Sid and Lundi were read as BEN by RoboBridge, and Sid was not described to a robot with a list.</summary>
+        [Theory]
+        [InlineData("Sid", "GIB-BBO", "GIB-BBO")]
+        [InlineData("Lundi", "SAYC", "Pidgin")]
+        public void Sid_and_Lundi_are_read_by_the_system_they_play(string name, string roboBridge, string listed)
+        {
+            var lists = new[] { "BEN-21GF", "GIB-BBO", "SAYC", "Pidgin" };
+            var robot = Added(name, name);
+            Assert.Equal(roboBridge, Sent("theirSystem", Added("RoboBridge"), robot, new(lists, true)));
+            Assert.Equal(listed, CardAlignment.For(Added("CardBot"), robot, null, new(lists, false)).Told);
+            Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("Sid", "GIB"));
         }
 
         /// <summary>The card file published beside Match Control gives Redoublet's nearest cards.</summary>

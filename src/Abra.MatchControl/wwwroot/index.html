@@ -13,7 +13,7 @@
 <body>
 <header>
   <h1>ABRA Match Control</h1>
-  <nav><a href="./" aria-current="page">Matches</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
+  <nav><a href="./" aria-current="page">Matches</a><a href="cards.html">Cards</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
 </header>
 <main>
   <div class="stack">
@@ -171,8 +171,8 @@
           <h2 id="accTitle"></h2>
           <div id="accAsked" class="asked"></div>
           <div class="row">
-            <div><label for="accHomeCard">Home plays</label><select id="accHomeCard" style="border-left:4px solid var(--home)"></select></div>
-            <div><label for="accAwayCard">Away plays</label><select id="accAwayCard" style="border-left:4px solid var(--away)"></select></div>
+            <div><label for="accHomeCard" id="accHomeLabel">Home plays</label><select id="accHomeCard" style="border-left:4px solid var(--home)"></select></div>
+            <div><label for="accAwayCard" id="accAwayLabel">Away plays</label><select id="accAwayCard" style="border-left:4px solid var(--away)"></select></div>
           </div>
           <div id="accCardMap" class="cardmap" hidden></div>
           <div class="row">
@@ -184,8 +184,9 @@
             <div><label for="accPace">Pace (ms between decisions)</label><input id="accPace" type="number" min="0" max="10000"></div>
             <div><label for="accTime">Thinking time a board (s)</label><input id="accTime" type="number" min="0" max="3600"></div>
           </div>
-          <div class="check"><input type="checkbox" id="accParallel"><label for="accParallel">Both rooms at once</label></div>
-          <div class="check"><input type="checkbox" id="accIndependent"><label for="accIndependent">Each table at its own pace</label></div>
+          <!-- Two rooms only: a table against a field is one room, so these are hidden for it. -->
+          <div class="check" id="accRooms1"><input type="checkbox" id="accParallel"><label for="accParallel">Both rooms at once</label></div>
+          <div class="check" id="accRooms2"><input type="checkbox" id="accIndependent"><label for="accIndependent">Each table at its own pace</label></div>
           <div class="check"><input type="checkbox" id="accMail"><label for="accMail" id="accMailLabel"></label></div>
           <div class="check"><input type="checkbox" id="accStream"><label for="accStream">On the live page (untick: the parallel pool, beside the streamed match; on air when the page is idle)</label></div>
           <div id="accMsg" class="msg"></div>
@@ -704,7 +705,9 @@ async function loadJobs() {
   const archivedCount = jobs.filter(j => j.archived).length;
   $('jobCount').textContent = `${shown.length} of ${jobs.length}` + (archivedCount && !jobView.archived ? ` · ${archivedCount} archived` : '');
   $('jobs').innerHTML = shown.map(j => {
-    const result = j.homeImps != null ? `${score(j)}${j.void ? ` (${j.void} void)` : ''}` : '';
+    // A field table (j.entrantSeat) has no IMPs: its result is its standing against the field, running while it plays.
+    const result = j.entrantSeat ? (j.fieldResult ? esc(j.fieldResult) : '')
+      : j.homeImps != null ? `${score(j)}${j.void ? ` (${j.void} void)` : ''}` : '';
     // A seed ABRA made up (60 characters) is only for who wants it: under the mouse.
     const boards = j.seed && j.seed.length > 40 && !j.pbnName ? `<span title="Seed ${esc(j.seed)}">${j.boards}</span>` : `${j.boards} ${dealsOf(j)}`;
     const actions = controls(j);
@@ -827,7 +830,10 @@ async function loadRequests() {
     const replayOf = x.replayOf ? ` <span class="note">replay of ${jobs.some(j => j.id === x.replayOf)
       ? `<a href="#" data-req="show" data-id="${esc(x.replayOf)}">${esc(x.replayOf)}</a>` : esc(x.replayOf)}</span>` : '';
     const card = c => c ? ` <span class="note">(${esc(c)})</span>` : '';
-    return `<tr><td>${esc(x.home)}${card(x.homeCard)} v ${esc(x.away)}${card(x.awayCard)}</td><td>${x.boards}${replayOf || (x.pbnName ? ` <span class="note">from ${esc(x.pbnName)}</span>` : x.seed ? ` <span class="note">seed ${esc(x.seed)}</span>` : '')}</td>`
+    const match = x.field
+      ? `${esc(x.away)} against the field${x.fieldEvent ? ` of ${esc(x.fieldEvent)}` : ''} <span class="note">(South; ${esc(x.home)}${card(x.homeCard)} in the other seats)</span>`
+      : `${esc(x.home)}${card(x.homeCard)} v ${esc(x.away)}${card(x.awayCard)}`;
+    return `<tr><td>${match}</td><td>${x.boards}${replayOf || (x.pbnName ? ` <span class="note">from ${esc(x.pbnName)}</span>` : x.seed ? ` <span class="note">seed ${esc(x.seed)}</span>` : '')}</td>`
       + `<td>${esc(x.name)}${extra}</td><td>${when(x.createdUtc)}</td><td class="state ${x.status === 'pending' ? 'warn' : x.status === 'accepted' ? 'ok' : 'note'}">${esc(status)}</td>`
       + `<td style="white-space:nowrap">${actions}</td></tr>`;
   }).join('') || '<tr><td colspan="6" class="note">No requests yet.</td></tr>';
@@ -876,18 +882,24 @@ async function postRequest(id, what, fd) {
 let accepting = null, accReadings = null;
 function openAccept(x) {
   accepting = x;
-  $('accTitle').textContent = `Accept ${x.home} v ${x.away}`;
+  const field = !!x.field;
+  $('accTitle').textContent = field ? `Accept ${x.away} against the field` : `Accept ${x.home} v ${x.away}`;
+  $('accRooms1').hidden = $('accRooms2').hidden = field;
+  $('accHomeLabel').textContent = field ? 'North, East and West play' : 'Home plays';
   const contact = (x.contact || '').trim();
   $('accAsked').innerHTML = [
     `Requested by <b>${esc(x.name)}</b>${x.user && x.user !== x.name ? ` (user ${esc(x.user)})` : ''}, ${when(x.createdUtc)}: ${x.boards} boards,`
-      + ` home ${esc(x.homeCard || 'its own system')}, away ${esc(x.awayCard || 'its own system')}`
+      + (field ? ` ${esc(x.away)} South, ${esc(x.home)} in the other seats, all on ${esc(x.homeCard || 'its own system')}`
+               : ` home ${esc(x.homeCard || 'its own system')}, away ${esc(x.awayCard || 'its own system')}`)
       + (x.pace != null ? `, pace ${x.pace} ms` : '') + (x.stream === false ? ', <b>off the live page</b>' : '') + '.',
     x.comment ? `Comment: ${esc(x.comment)}` : '<span class="note">No comment.</span>',
     /^[^@\s<>,;]+@[^@\s<>,;]+\.[A-Za-z]{2,}$/.test(contact)
-      ? `<span class="note">${esc(contact)}: mailed only if the match is stopped.${onDiscord}</span>`
-      : `<span class="note">No e-mail address.${onDiscord}</span>`,
+      // A table against a field is never posted on Discord: its requester is mailed the start and the result.
+      ? `<span class="note">${esc(contact)}: ${field || !onDiscord ? 'mailed the start and the result' : 'mailed only if the match is stopped'}.${field ? ' Not posted on Discord.' : onDiscord}</span>`
+      : `<span class="note">No e-mail address.${field ? ' Not posted on Discord.' : onDiscord}</span>`,
   ].map(t => `<div>${t}</div>`).join('');
   // A dropdown of each robot's cards, the requester's choice (else its default) selected.
+  $('accAwayLabel').textContent = 'Away plays';
   for (const [sel, name, wanted] of [['accHomeCard', x.home, x.homeCard], ['accAwayCard', x.away, x.awayCard]]) {
     const list = cardsOf(name), def = defaultCardOf(name);
     const pick = (wanted || def || '').toLowerCase();
@@ -899,7 +911,8 @@ function openAccept(x) {
   $('accBoards').value = x.boards;
   $('accSeedBox').hidden = !!x.pbnName;
   $('accSeed').value = x.seed || '';
-  $('accSource').textContent = x.replayOf ? `A replay of match ${x.replayOf}: its own PBN, the first N boards are played.`
+  $('accSource').textContent = x.field ? `One table against the field in ${x.pbnName}: ${x.away} South, ${x.home} in the other three seats, every board of the file (the count here is ignored), one room.`
+    : x.replayOf ? `A replay of match ${x.replayOf}: its own PBN, the first N boards are played.`
     : x.pbnName ? `Boards of ${x.pbnName}: the first N are played.`
     : x.seed ? 'Dealt by BigDeal from the requester\'s seed (the same boards as every match with it).' : 'Dealt by BigDeal.';
   $('accPace').value = x.pace != null ? x.pace : $('pace').value;
@@ -921,6 +934,7 @@ function onAccParallel() { $('accIndependent').disabled = !$('accParallel').chec
 
 // How each side reads the other's chosen card, redrawn on every card change.
 async function accCheckCards() {
+  if (accepting && accepting.field) return accFieldCard();
   const x = accepting, hc = $('accHomeCard').value, ac = $('accAwayCard').value;
   const still = () => accepting === x && $('accHomeCard').value === hc && $('accAwayCard').value === ac;
   accReadings = null;
@@ -932,6 +946,24 @@ async function accCheckCards() {
     accReadings = readings;
     showCardMap(readings, $('accCardMap'));
   } catch (e) { if (still()) $('accCardMap').innerHTML = `<span class="bad">Cards not checked: ${esc(e.message)}</span>`; }
+}
+
+// A table against a field: South plays the card of the robots in North, East and West (the server enters it so).
+// Shown in the Away box, which cannot be changed; no readings, as nobody plays another card.
+function accFieldCard() {
+  const x = accepting, card = $('accHomeCard').value || defaultCardOf(x.home) || '';
+  const plays = cardsOf(x.away).some(c => c.toLowerCase() === card.toLowerCase());
+  $('accAwayLabel').textContent = 'South plays (the same card)';
+  $('accAwayCard').innerHTML = `<option value="${esc(card)}">${esc(card || 'its own system')}</option>`;
+  $('accAwayCard').disabled = true;
+  accReadings = [];
+  $('accCardMap').hidden = false;
+  $('accCardMap').innerHTML = (plays || !cardsOf(x.away).length
+    ? `<span class="note">All four seats play ${esc(card)}: ${esc(x.away)} in South partners ${esc(x.home)}.</span>`
+    : `<span class="bad">${esc(x.away)} does not play ${esc(card)} (its cards: ${esc(cardsOf(x.away).join(', '))}), so it cannot sit South here: pick another card for ${esc(x.home)}, or decline.</span>`)
+    // The file's [BiddingSystem]: what the field's robots bid. SeatMatch's log warns when the card picked bids another.
+    // The file's [BiddingSystem]: what the field's robots bid that day. Only said; GIB-BBO is played when both robots have it.
+    + (x.fieldSystem ? `<div class="note">On that day the field's robots bid ${esc(x.fieldSystem)} ([BiddingSystem]).</div>` : '');
 }
 
 async function submitAccept(ev) {
@@ -1036,7 +1068,10 @@ async function showDetail() {
   if (!j) { $('detail').hidden = true; return; }
   $('detail').hidden = false;
   $('detailTitle').textContent = `${j.home} v ${j.away} — ${j.state}${j.wall ? ', ' + j.wall : ''}`;
-  $('detailVersions').textContent = versionsText(j);
+  const q = new URLSearchParams({ home: j.home, away: j.away });
+  if (j.homeCard) q.set('homeCard', j.homeCard);
+  if (j.awayCard) q.set('awayCard', j.awayCard);
+  $('detailVersions').innerHTML = `${esc(versionsText(j))} <a href="cards.html?${esc(q)}">Cards: what each team plays and is told</a>`;
   $('detailControls').innerHTML = controls(j)
     + (j.paused ? ' <span class="paused-note">Paused -- the board in play finishes first, then the match waits.</span>' : '');
   $('detailWarn').textContent = j.warnings.join('\n');

@@ -159,16 +159,18 @@ namespace SeatApi
 
         /// <summary>
         /// The card RoboBridge reads the engine <paramref name="name"/> (read as <paramref name="robot"/>) with, by the
-        /// engine's own name first. MortyAI, Jethro, Tenace, OpenBridge and Redoublet are read as GIB elsewhere (readAs), but they bid GIB 2/1
+        /// engine's own name first. MortyAI, Jethro, Tenace, OpenBridge, Redoublet and Sid are read as GIB elsewhere (readAs), but they bid GIB 2/1
         /// as BBO plays it, which RoboBridge reads as GIB-BBO, as BBOBen, Rusty and DownTwo are; Jack plays
         /// GIBBO too. Before 2026-12-06 the three got Gib6 (GIB 6.2) and Jack fell through to Ben21. Null for
         /// BRL-StrongPass, whose strong pass no card describes: nothing is sent, as for BEN (BenReadName).
         /// </summary>
         public static string? RoboBridgeCard(string name, string robot) => name switch
         {
-            "MortyAI" or "MortyAINovel" or "Jethro" or "Tenace" or "OpenBridge" or "Redoublet" or "Jack" => "GIB-BBO",
+            "MortyAI" or "MortyAINovel" or "Jethro" or "Tenace" or "OpenBridge" or "Redoublet" or "Sid" or "Jack" => "GIB-BBO",
             // BBA ZBridge's own card, which it reads since build 2026-12-11 (before, BBA's: Ben21).
             "BBAZBridge" => "BBA-ZBridge",
+            // CardBot's own card, which RoboBridge lists in build 20261226.2217 (before, BEN's by its readAs: BEN-21GF).
+            "CardBot" => "CardBot-RL",
             "BRL-StrongPass" => null,
             _ => RoboBridgeCard(robot),
         };
@@ -209,6 +211,7 @@ namespace SeatApi
             // OpenBridge (2026-12-14): GIB 2/1 as on BBO; its card (OpenBridge.bbsa, a copy of GIB-BBO) is not in BEN's
             // systems.conf, and its readAs GIB would give GIB 6.2's card.
             "OpenBridge" => "GIB-BBO",
+            "Sid" => "GIB-BBO",         // likewise: it plays GIB-BBO
             "Redoublet" => "GIB-BBO",   // likewise (2026-12-17): its authors' card is GIB-BBO without 22 settings
             "BBAZBridge" => "BBA-ZBridge",
             "Jack" or "BRL-StrongPass" => null,

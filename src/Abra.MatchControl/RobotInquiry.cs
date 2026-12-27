@@ -87,6 +87,12 @@ namespace Abra.MatchControl
             (body, why) = await GetAsync(http, ask, token, ct).ConfigureAwait(false);
             // Once more, as a match does: a Windows robot may have ended its last game, and is started again by this.
             if (body == null) (body, why) = await GetAsync(http, ask, token, ct).ConfigureAwait(false);
+            // A refusal says little to the operator: find out whether it is one of ABRA's parameters it does not accept.
+            if (body == null && !keepsState && (why!.StartsWith("HTTP 400", StringComparison.Ordinal) || why.StartsWith("HTTP 422", StringComparison.Ordinal))
+                && await RefusedParametersAsync(http, url, token, board, ct).ConfigureAwait(false) is { Count: > 0 } refused)
+                why = $"The robot can bid, but it refuses a request with {string.Join(", ", refused)}. ABRA sends {(refused.Count == 1 ? "this" : "these")} in a match, "
+                    + "and a robot must ignore a parameter it does not know. This must be changed in the robot, by whoever makes it: "
+                    + $"see \"The parameters\" in docs/SeatRobotApi.md. Its own words: {why}";
             string? bid = body == null ? null : Field(body, "bid");
             string call = bid == null ? "" : SeatRobotEncoding.NormaliseBid(bid);
             bool legal = call == "Pass" || (call.Length == 2 && call[0] is >= '1' and <= '7' && "CDHSN".Contains(call[1]));
@@ -103,6 +109,24 @@ namespace Abra.MatchControl
                 if (!held) return Done(false);
             }
             return Done(true);
+        }
+
+        /// <summary>
+        /// Which of the parameters a match sends make the robot refuse a request it otherwise answers.
+        /// Empty when it also refuses the plain question, so that the fault is something else.
+        /// </summary>
+        private static async Task<List<string>> RefusedParametersAsync(HttpClient http, string url, string? token, int board, CancellationToken ct)
+        {
+            var refused = new List<string>();
+            string plain = $"bid?seat=N&dealer=N&vul=None&ctx=&hand={Hand}";
+            async Task<string?> Why(string more) => (await GetAsync(http, Endpoint(url, plain + more), token, ct).ConfigureAwait(false)).Why;
+            if (await Why("").ConfigureAwait(false) != null) return refused;
+            foreach (string more in new[] { "matchtype=IMP", $"board={board}", "meanings=%5B%5D", "boardTimeLimitMs=600000", "boardTimeUsedMs=0",
+                                            "sessionTimeLimitMs=600000", "sessionTimeUsedMs=0", "sessionBoardsLeft=1" })
+                // Only a refusal counts: a robot that is busy or gone says nothing about the parameter.
+                if (await Why("&" + more).ConfigureAwait(false) is { } why && (why.StartsWith("HTTP 400", StringComparison.Ordinal) || why.StartsWith("HTTP 422", StringComparison.Ordinal)))
+                    refused.Add(more[..more.IndexOf('=')]);
+            return refused;
         }
 
         private static string? Field(string body, string key)

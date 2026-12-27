@@ -108,6 +108,7 @@ app.Logger.LogInformation("Card alignment: nearest chains for {Count} cards", ne
 // The default card each engine's GET / states counts as no chosen card (TeamArguments.AdvertisedDefault: MortyAI).
 var engineCardsForDefaults = app.Services.GetRequiredService<EngineCards>();
 TeamArguments.AdvertisedDefault = engine => engineCardsForDefaults.LearnedDefault(engine);
+TeamArguments.AdvertisedCard = (engine, card) => engineCardsForDefaults.For(engine) is { Source: "GET /" } list && list.Cards.Any(c => SeatApi.SeatApiCardNames.Same(c, card));
 Access access;
 try { access = new Access(Env("CONTROL_PASSWORD", ""), Access.LoadSecret(options.DataDir)); }
 catch (InvalidOperationException ex) { Console.Error.WriteLine(ex.Message); return 2; }
@@ -536,6 +537,18 @@ app.MapGet("/api/alignment", (string home, string away, string? homeCard, string
     return Results.Ok(Readings(cards, h, a, homeCard, awayCard));
 });
 
+// What each team of a match plays and what its server is sent, as SeatMatch works it out before the first board
+// (MatchCards.cs): the overview page, cards.html.
+app.MapGet("/api/cards", async (string home, string away, string? homeCard, string? awayCard, EngineCards cards, CancellationToken ct) =>
+{
+    var engines = EngineCatalog.Load(options.DataDir);
+    var h = engines.FirstOrDefault(e => e.Name.Equals(home, StringComparison.OrdinalIgnoreCase));
+    var a = engines.FirstOrDefault(e => e.Name.Equals(away, StringComparison.OrdinalIgnoreCase));
+    if (h == null || a == null) return Results.BadRequest($"There is no robot named {(h == null ? home : away)}.");
+    try { return Results.Ok(await MatchCards.AskAsync(options.SeatMatch, h, a, homeCard, awayCard, cards, ct)); }
+    catch (InvalidOperationException ex) { return Results.Problem(ex.Message, statusCode: 502); }
+});
+
 // A card the engine is not entered with is refused: it would be sent as ourSystem and answered 400, or played as
 // its default with the match saying otherwise. Null = no card asked (its default).
 static string? CardError(EngineCards cards, EngineDef engine, string? card) => cards.CardError(engine, card);
@@ -753,13 +766,36 @@ app.MapPost("/api/requests/{id}/accept", async (string id, HttpRequest request, 
         // The cards: the Accept dialog's (prefilled with the requester's), else the requester's own.
         string? homeCard = form.ContainsKey("homeCard") ? form["homeCard"].ToString() : r.HomeCard;
         string? awayCard = form.ContainsKey("awayCard") ? form["awayCard"].ToString() : r.AwayCard;
+        if (r.Field == true)
+        {
+            // A table against a field: all four seats play the card of the robots in North, East and West, the
+            // robot in South too -- it partners one of them, who reads its calls with that card.
+            string fieldCard = !string.IsNullOrWhiteSpace(homeCard) ? homeCard.Trim() : cards.For(h).Default ?? TeamArguments.SharedNameOf(h);
+            if (CardError(cards, a, fieldCard) is { } notPlayed)
+                return Results.BadRequest($"At a table against a field all four seats play {fieldCard}, {h.Name}'s card in North, East and West. {notPlayed}");
+            awayCard = fieldCard;
+        }
         if ((CardError(cards, h, homeCard) ?? CardError(cards, a, awayCard)) is { } badCard) return Results.BadRequest(badCard);
         // The operator may change the board count on accepting -- the public form stops at 64, and a
         // requester who wants more says so in the comment. Same 1-2000 as a match started here.
         int boards = Int(form["boards"]) ?? r.Boards;
         if (boards < 1 || boards > 2000) return Results.BadRequest("Boards must be 1-2000.");
         await using var pbn = r.PbnName != null ? await requests.PbnAsync(id) : null;
-        if (pbn != null && boards != r.Boards)
+        bool fieldTable = r.Field == true;
+        if (fieldTable)
+        {
+            // A table against a field plays every board of the field, whatever the form says: one that skips a
+            // board has no place in it. The file is read as SeatMatch will read it, so a bad one is refused here.
+            if (pbn == null) return Results.BadRequest("This request has no field file.");
+            string text;
+            using (var reader = new StreamReader(pbn, leaveOpen: true)) text = await reader.ReadToEndAsync();
+            pbn.Position = 0;
+            var field = Abra.Pbn.FieldScoring.Read(text);
+            if (!field.FullPlay) return Results.BadRequest($"The field was played {field.PlayMode!.Replace('_', ' ')}: SeatMatch cannot preset an auction yet.");
+            if (field.Complete.Count == 0) return Results.BadRequest("Nobody in the field file has a result on every board: there is nothing to score against.");
+            boards = field.Boards.Count;
+        }
+        else if (pbn != null && boards != r.Boards)
         {
             // An uploaded file plays its first N boards, so N cannot be more than it holds.
             int inFile = CountPbnBoards(pbn);
@@ -781,9 +817,11 @@ app.MapPost("/api/requests/{id}/accept", async (string id, HttpRequest request, 
             Seed = seed,
             Start = 1,
             PbnName = r.PbnName,
-            Title = r.ReplayOf != null ? $"{h.Name} v {a.Name} (rerun requested by {r.Name})" : $"{h.Name} v {a.Name} (requested by {r.Name})",
+            EntrantSeat = fieldTable ? "S" : null,
+            Title = fieldTable ? $"{a.Name} against the field{(r.FieldEvent != null ? " of " + r.FieldEvent : "")} (requested by {r.Name})"
+                : r.ReplayOf != null ? $"{h.Name} v {a.Name} (rerun requested by {r.Name})" : $"{h.Name} v {a.Name} (requested by {r.Name})",
             Pace = Math.Clamp(Int(form["pace"]) ?? 200, 0, 10000),
-            ParallelRooms = form["parallelRooms"] != "false",
+            ParallelRooms = !fieldTable && form["parallelRooms"] != "false",
             IndependentRooms = OwnPace(form),
             TimePerBoard = Math.Clamp(Int(form["timePerBoard"]) ?? 120, 0, 3600),
             // Streamed unless the requester (or the Accept dialog) said otherwise. Off the stream it plays in the

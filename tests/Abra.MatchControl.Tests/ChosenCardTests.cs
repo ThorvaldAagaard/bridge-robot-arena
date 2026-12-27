@@ -23,6 +23,26 @@ namespace Abra.MatchControl.Tests
             return null;
         }
 
+        /// <summary>Blue Chip in the Brill Cup, 2026-12-27: entered on BlueChip-Sayc, its server's default is ACOL.</summary>
+        [Fact]
+        public void The_card_it_is_known_by_is_a_choice_when_its_server_has_another_default()
+        {
+            var blueChip = new EngineDef { Name = "BlueChip", Kind = "seatapi", System = "BlueChip-Sayc", Url = "http://bc" };
+            var (before, beforeCard) = (TeamArguments.AdvertisedDefault, TeamArguments.AdvertisedCard);
+            try
+            {
+                TeamArguments.AdvertisedDefault = _ => "ACOL";
+                TeamArguments.AdvertisedCard = (_, card) => card is "ACOL" or "BlueChip-Sayc";
+                string shared = TeamArguments.SharedNameOf(blueChip);
+                Assert.Equal(shared, TeamArguments.Chosen(blueChip, shared));
+                Assert.Null(TeamArguments.Chosen(blueChip, "ACOL"));
+                Assert.Null(TeamArguments.Chosen(blueChip, null));
+                TeamArguments.AdvertisedCard = (_, card) => card == "ACOL";   // not a card it plays: only what others call it
+                Assert.Null(TeamArguments.Chosen(blueChip, shared));
+            }
+            finally { (TeamArguments.AdvertisedDefault, TeamArguments.AdvertisedCard) = (before, beforeCard); }
+        }
+
         [Fact]
         public void A_chosen_card_is_the_shared_name_and_Brill_reads_it_with_its_system()
         {

@@ -95,6 +95,32 @@ namespace Abra.MatchControl.Tests
             Assert.Equal((failed, false), (r.Steps[^1].What, r.Steps[^1].Ok));
         }
 
+        private sealed class Strict(params string[] refuses) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                bool bad = refuses.Any(p => request.RequestUri!.Query.Contains($"&{p}=") || request.RequestUri.Query.StartsWith($"?{p}="));
+                return Task.FromResult(new HttpResponseMessage(bad ? HttpStatusCode.BadRequest : HttpStatusCode.OK)
+                { Content = new StringContent(bad ? "{\"error\":\"unknown parameter\"}" : "{\"bid\":\"1S\"}") });
+            }
+        }
+
+        [Fact]
+        public async Task A_robot_that_refuses_a_parameter_is_told_which()
+        {
+            var r = await RobotInquiry.AskAsync(new HttpClient(new Strict("board", "meanings")), "http://localhost:1", null, default);
+            Assert.False(r.Ok);
+            Assert.Contains("refuses a request with board, meanings. ", r.Steps[^1].Detail);
+            Assert.Contains("unknown parameter", r.Steps[^1].Detail);
+        }
+
+        [Fact]
+        public async Task A_robot_that_refuses_the_plain_question_too_is_quoted_as_it_is()
+        {
+            var r = await RobotInquiry.AskAsync(new HttpClient(new Strict("hand")), "http://localhost:1", null, default);
+            Assert.Equal("HTTP 400: unknown parameter", r.Steps[^1].Detail);
+        }
+
         [Fact]
         public async Task A_computer_that_takes_no_connection_is_told_from_a_robot_that_is_slow()
         {

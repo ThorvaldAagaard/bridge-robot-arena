@@ -38,6 +38,15 @@ namespace Abra.MatchControl
         /// parallel pool without waiting for the streamed lane. The Accept dialog prefills its checkbox with it.
         /// </summary>
         public bool Stream { get; set; } = true;
+        /// <summary>
+        /// One table against a field: Away sits South and Home in the other three seats, on every board of the uploaded
+        /// field file, and the table is scored against the field's results. Null or false = a team match.
+        /// </summary>
+        public bool? Field { get; set; }
+        /// <summary>The field file's [Event]; null when it has none.</summary>
+        public string? FieldEvent { get; set; }
+        /// <summary>The field file's [BiddingSystem]: what the robots around the field's tables bid; null when it does not say.</summary>
+        public string? FieldSystem { get; set; }
     }
 
     /// <summary>
@@ -112,6 +121,8 @@ namespace Abra.MatchControl
                         : e.Hours is { Length: > 0 } h ? $"plays only {h} arena time; a match outside that waits, or pauses until it opens" : null,
                     cards = c.Cards,
                     defaultCard = c.Default,
+                    // The system each card is bid with (GIB-BBO -> BBOGib): the form matches a field file's [BiddingSystem] with it.
+                    cardSystems = c.Cards.ToDictionary(card => card, card => global::SeatApiSystems.SystemFor(card) ?? card),
                     reads = e.OfferedToVisitors ? ReadsFor(e, offered, cards) : null,
                 };
             });

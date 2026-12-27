@@ -37,7 +37,8 @@ All requests are `GET`, and all answers are JSON.
 | `matchtype` | all | `IMP` (also when it is missing) or `MP` |
 | `board` | all | The board number, for your logs |
 
-Ignore a parameter you do not know. More may come.
+**Ignore a parameter you do not know.** Do not answer `400` because of it: ABRA also sends the [optional parts](#optional-parts),
+such as `meanings` and the time, and more may come.
 
 ### How things are written
 
@@ -96,6 +97,10 @@ GET /play?seat=N&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--4S------
 
 **Answer from the request alone.** One server may be asked for all four seats, for both tables, and for the same position
 twice. Never let what one seat knows reach another: that is cheating, and it makes your results worthless.
+
+**One table against a field.** A robot may also play alone: in South, with another robot as its partner and as both opponents,
+on the boards of a field file, and scored against the field's results. It is asked the same requests as in a match, for South
+only. All four seats play the partner robot's card, and your robot is told that its own side plays that card.
 
 **ABRA checks every answer.** An illegal call, a card the seat does not hold, and a revoke are refused, and the board stops.
 
