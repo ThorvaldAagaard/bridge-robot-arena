@@ -91,6 +91,49 @@ namespace Abra.MatchControl.Tests
             Assert.Null(new EngineCards().LearnedDefault(morty));   // never asked: no stated default
         }
 
+        /// <summary>
+        /// BridgeCup asks for the players' names and lists CardBot-RL. It was taken for a Table Manager robot, and told that CardBot
+        /// plays BEN-21GF. A real one, of any age, is still left to go by the names.
+        /// </summary>
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData("Abra.TmSeatApi (Table Manager)", false)]
+        [InlineData("Brill.TmSeatApi (Table Manager)", false)]
+        public void A_robot_that_asks_for_the_players_is_told_the_card_it_lists_unless_it_is_a_Table_Manager_robot(string? via, bool told)
+        {
+            var bridgeCup = new AddedRobot("BridgeCup", "GIB-BBO", "http://b", Says: "BridgeCup").ToEngine();
+            var cardbot = new AddedRobot("CardBot", "CardBot-RL", "http://c", Says: "CardBot").ToEngine();
+            var cards = new EngineCards();
+            cards.Learn(bridgeCup, EngineCards.ReadAnswer(
+                "{\"playsSystems\":[\"GIB-BBO\"],\"readsSystems\":[\"GIB-BBO\",\"BEN-21GF\",\"CardBot-RL\"],\"cardings\":[\"GIB-BBO\",\"BEN-21GF\",\"CardBot-RL\"],"
+                + "\"defaults\":{\"ourSystem\":\"GIB-BBO\"},\"players\":true" + (via == null ? "" : $",\"via\":\"{via}\"") + "}")!);
+            cards.Learn(cardbot, EngineCards.ReadAnswer(
+                "{\"playsSystems\":[\"CardBot-RL\",\"GIB-BBO\"],\"defaults\":{\"ourSystem\":\"CardBot-RL\"},\"players\":true}")!);
+            try
+            {
+                TeamArguments.AdvertisedDefault = cards.LearnedDefault;
+                var reads = cards.ReadsOf(bridgeCup);
+                // The dialog names the default card; that is the same as naming none.
+                foreach (string? card in new[] { null, "CardBot-RL" })
+                {
+                    var reading = CardAlignment.For(bridgeCup, cardbot, card, reads);
+                    var args = TeamArguments.For("home", bridgeCup, cardbot, "GIB-BBO", card, reads);
+                    Assert.Equal(told ? ("exact", "CardBot-RL", "CardBot-RL") : ("table", "BEN-21GF", null), (reading.Quality, reading.Card, reading.Told));
+                    Assert.Equal(told ? "CardBot-RL" : null, ParamValue(args, "theirSystem"));
+                    Assert.Equal(told ? "CardBot-RL" : null, ParamValue(args, "theirCarding"));
+                    Assert.Null(ParamValue(args, "opponentCard"));
+                }
+                // Another card than its default: opponentCard is Abra.TmSeatApi's own parameter, so only that is sent it.
+                var chosen = TeamArguments.For("home", bridgeCup, cardbot, null, "GIB-BBO", reads);
+                Assert.Equal(told ? null : "GIB-BBO", ParamValue(chosen, "opponentCard"));
+                Assert.Equal("GIB-BBO", CardAlignment.For(bridgeCup, cardbot, "GIB-BBO", reads).Told);
+            }
+            finally
+            {
+                TeamArguments.AdvertisedDefault = _ => null;
+            }
+        }
+
         [Fact]
         public void A_robot_read_as_another_leads_by_its_own_card_and_the_opponents_are_told_so_where_they_list_it()
         {

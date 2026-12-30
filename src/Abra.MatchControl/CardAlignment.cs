@@ -4,8 +4,8 @@ namespace Abra.MatchControl
 {
     /// <summary>
     /// What an engine's <c>GET /</c> says about reading the opponents: its <c>readsSystems</c> as listed (null = it
-    /// lists none, or was never reached) and <c>players</c> (it learns the opponents from the players' names, as
-    /// Abra.TmSeatApi does).
+    /// lists none, or was never reached) and <c>Players</c>: it learns the opponents' card from the players' names, as
+    /// Abra.TmSeatApi does. Not simply its <c>"players": true</c>: see <see cref="EngineCards.ReadsOf"/>.
     /// </summary>
     public sealed record EngineReads(IReadOnlyList<string>? ReadsSystems, bool Players, IReadOnlyList<string>? Cardings = null);
 

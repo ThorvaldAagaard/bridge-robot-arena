@@ -12,7 +12,9 @@ namespace Abra.MatchControl
     /// <summary>A <c>GET /</c> answer as EngineCards keeps it.</summary>
     /// <param name="KeepsAGame"><c>"stateless": false</c>: it sits at one table, so it can play one match at a time.</param>
     /// <param name="Stated">The system it names as its own (<see cref="EngineCards.StatedDefault"/>), also when it lists none.</param>
-    public sealed record EngineAnswer(IReadOnlyList<string>? Cards, string? Default, IReadOnlyList<string>? ReadsSystems, bool Players, string? Stated = null, bool KeepsAGame = false, IReadOnlyList<string>? Cardings = null);
+    /// <param name="Players"><c>"players": true</c>: it wants to know who sits where.</param>
+    /// <param name="TableManager">It is a Table Manager robot behind Abra.TmSeatApi, by its <c>via</c>.</param>
+    public sealed record EngineAnswer(IReadOnlyList<string>? Cards, string? Default, IReadOnlyList<string>? ReadsSystems, bool Players, string? Stated = null, bool KeepsAGame = false, IReadOnlyList<string>? Cardings = null, bool TableManager = false);
 
     /// <summary>
     /// The cards each engine can be entered with: the <c>playsSystems</c> of its <c>GET /</c>, with
@@ -84,9 +86,12 @@ namespace Abra.MatchControl
         }
 
         /// <summary>What <paramref name="engine"/> last said about reading the opponents; nothing known = no list, no players.</summary>
+        /// <remarks>Only Abra.TmSeatApi picks the opponents' card from the players' names. Another server that asks for the names and
+        /// lists what it reads is told the card: BridgeCup, which lists CardBot-RL, was told CardBot plays BEN-21GF (2026-12-31).</remarks>
         public EngineReads ReadsOf(EngineDef engine)
             => _learned.TryGetValue(Key(engine), out var learned)
-                ? new EngineReads(learned.Answer.ReadsSystems, learned.Answer.Players, learned.Answer.Cardings)
+                ? new EngineReads(learned.Answer.ReadsSystems,
+                    learned.Answer.Players && (learned.Answer.TableManager || learned.Answer.ReadsSystems == null), learned.Answer.Cardings)
                 : new EngineReads(null, false);
 
         /// <summary>For the tests: an engine's GET / answer, as if it had been asked.</summary>
@@ -157,7 +162,10 @@ namespace Abra.MatchControl
                 return new EngineAnswer(cards?.Cards, cards?.Default, reads is { Count: > 0 } ? reads : null, players, StatedDefault(body),
                     root.TryGetProperty("stateless", out var s) && s.ValueKind == JsonValueKind.False,
                     root.TryGetProperty("cardings", out var c) && c.ValueKind == JsonValueKind.Array
-                        ? c.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList() : null);
+                        ? c.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList() : null,
+                    // "Abra.TmSeatApi (Table Manager)"; robots installed before ABRA 1.0 have another prefix.
+                    root.TryGetProperty("via", out var via) && via.ValueKind == JsonValueKind.String
+                        && via.GetString()!.Contains("TmSeatApi", StringComparison.OrdinalIgnoreCase));
             }
             catch (JsonException)
             {
