@@ -40,7 +40,7 @@ The answer is the match as JSON. Keep its `id`. If something is wrong, you get s
 | `title` | The title on the live page. Without it, ABRA makes one from the tournament's fields |
 | `stream` | `true`: show it on the live page. Such matches play one after another |
 | `parallel` | `true`: play it beside other matches, not on the live page |
-| `liveWhenIdle` | With `parallel`: show it on the live page while nothing else is there |
+| `liveWhenIdle` | With `parallel`: show it on the live page while nothing else is there. A tournament's matches that play at the same time each get a tab there |
 | `reference` | Your own name for the match, at most 100 characters. See below |
 | `timePerBoard` | Thinking time in seconds for a board. Without it: 120 |
 

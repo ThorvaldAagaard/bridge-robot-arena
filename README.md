@@ -66,7 +66,8 @@ files in one folder.
 ![Match Control: the form for a new match, and the list of matches](docs/images/match-control.png)
 
 **2. Watch it.** Everyone can follow the match on the live page: every call with its explanation, every card, and the
-time each robot uses.
+time each robot uses. When a tournament plays several matches at the same time, each has a tab at the top of the page, and
+every viewer chooses which one to watch. A finished match keeps its tab for half an hour.
 
 **3. See the result.** The finished match stays on the live page. Click a board in the scoresheet to see how it was
 played at both tables, or download the PBN file. [Cadabra](src/Cadabra/README.md) explains the result a moment later:
@@ -279,6 +280,9 @@ match may be shown there.
 | The live page, port 8099 | Everyone | None needed: visitors can only watch, and request a match |
 | *Request a match*, on the live page | Everyone | Nothing is played until you accept the request in Match Control |
 | Match Control, port 8097 | You | Only your own computer can open it, until you change that |
+
+A request you accept for the live page waits in the queue while a tournament's matches use that page, and its line under
+**Matches** says so. To play it at once, untick **On the live page** when you accept it: it then plays beside them.
 
 To open Match Control from other computers, set a password of at least 12 characters in `.env`:
 

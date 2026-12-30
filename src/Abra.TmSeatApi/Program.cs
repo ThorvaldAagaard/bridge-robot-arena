@@ -819,6 +819,8 @@ internal static class SharedNames
         ["BBA ZBridge"] = "BBA",
         // BRL's natural RL model, close to WBridge5 (Match Control's BRL-WBridge, "BRL" until 2026-12-02).
         ["BRL-WBridge"] = "BRL",
+        // It bids with BRL's strong-pass model (2026-12-29).
+        ["Stark-AlphaBridge"] = "BRL-StrongPass",
     };
 
     /// <summary>

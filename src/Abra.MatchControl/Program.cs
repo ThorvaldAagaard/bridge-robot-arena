@@ -1008,7 +1008,7 @@ static object EventView(RoundRobinEvent e, MatchRunner runner)
         standings = RoundRobinPlan.Standings(e, matches).Select(s => s with { Engine = e.Label(s.Engine) }),
         matches = matches.Select(m => new { m.Id, m.Round, m.MatchNo, Home = e.Label(e.HomeOf(m)), Away = e.Label(e.AwayOf(m)), m.First, m.Start, m.State, m.HomeImps, m.AwayImps, m.Played, m.Void, m.Paused,
             m.Live, m.Pbn, m.Error, m.Waiting, m.Closed, m.BridgerezResult, m.Total, m.PastDeleted, Started = m.StartedUtc != null,
-            OnAir = m.OnAir || (m.Stream && !m.Parallel && m.State == MatchState.Running),
+            OnAir = m.Watchable,
             Technical = m.Technical is { } t ? new { t.Board, t.Reason } : null }),
     };
 }

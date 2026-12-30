@@ -148,7 +148,7 @@ namespace Abra.MatchControl
             return new SiteMatch(j.Id, j.Reference!, j.State.ToString(), j.Paused, j.Closed, j.Continued + 1, j.Home, j.Away, j.HomeCard, j.AwayCard,
                 j.HomeImps ?? live?.HomeImps ?? j.Live?.HomeImps, j.AwayImps ?? live?.AwayImps ?? j.Live?.AwayImps, j.CarryHome, j.CarryAway,
                 j.Played ?? j.Live?.Played ?? 0, j.Total ?? j.Live?.Total ?? j.Boards, j.State == MatchState.Finished ? j.Void : j.Live?.Void ?? 0,
-                j.OnAir || (j.Stream && !j.Parallel && j.State == MatchState.Running), j.Technical?.Reason ?? j.Error, j.Waiting, j.VoidPenaltyTeam,
+                j.Watchable, j.Technical?.Reason ?? j.Error, j.Waiting, j.VoidPenaltyTeam,
                 j.StartedUtc, j.EndedUtc, j.State == MatchState.Finished ? j.Pbn : null);
         }
 

@@ -71,8 +71,12 @@ namespace Abra.MatchControl
             DateTime? at;
             lock (_gate)
             {
-                var next = NextOnStream(_jobs, OnStream, j => _pickedUp.Contains(j.Id) || Blocked(j, engines, utc) != null,   // picked up: it is starting now, not next
-                                        EngineRates(_jobs), utc);
+                bool NotNext(MatchJob j) => _pickedUp.Contains(j.Id) || Blocked(j, engines, utc) != null;   // picked up: it is starting now, not next
+                var playing = _jobs.Where(j => j.State == MatchState.Running).ToList();
+                // One held for a tournament's match is passed over by the lane, so it is next only when no other is.
+                var rates = EngineRates(_jobs);
+                var next = NextOnStream(_jobs, OnStream, j => NotNext(j) || HeldBy(j, playing) != null, rates, utc)
+                           ?? NextOnStream(_jobs, OnStream, NotNext, rates, utc);
                 title = next is { } n ? (string.IsNullOrWhiteSpace(n.Job.Title) ? $"{n.Job.Home} v {n.Job.Away}" : n.Job.Title) : null;
                 at = next?.AtUtc;
             }

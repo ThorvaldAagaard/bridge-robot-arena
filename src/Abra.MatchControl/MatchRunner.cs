@@ -287,6 +287,10 @@ namespace Abra.MatchControl
         public bool StreamFallback { get; set; }
         /// <summary>On the live page now (its <c>on-air</c> file exists; SeatMatch <c>--on-air-file</c>).</summary>
         public bool OnAir { get; set; }
+        /// <summary>Live now beside the page's own match: the viewer switches to it (MatchRunner.Screens.cs).</summary>
+        public bool Beside { get; set; }
+        /// <summary>Whether the match can be watched on the live page now.</summary>
+        [System.Text.Json.Serialization.JsonIgnore] public bool Watchable => OnAir || Beside || (Stream && !Parallel && State == MatchState.Running);
         /// <summary>Was on the live page at some point: the site's row is set back to Parallel when it goes off.</summary>
         public bool WasOnAir { get; set; }
         /// <summary>
@@ -984,7 +988,7 @@ namespace Abra.MatchControl
                 }
                 Save();
             }
-            if (job.OnAir) SetOnAir(job, false);
+            LeavePage(job);
             _log.LogWarning("Match {Id} ({Title}): failed boards are voided from now on; it plays the rest offline.", job.Id, job.Title);
             _wake.Release();
             return null;
@@ -1365,7 +1369,7 @@ namespace Abra.MatchControl
                                       : $"Press Resume when it is fixed (board {board} is played again).");
                 Save();
             }
-            if (job.OnAir) SetOnAir(job, false);
+            LeavePage(job);
             _log.LogWarning("Match {Id} paused for a technical problem on board {Board}: {Reason}", job.Id, board, readable);
         }
 
@@ -1503,6 +1507,7 @@ namespace Abra.MatchControl
             lock (_gate)
             {
                 bool changed = false;
+                var playing = _jobs.Where(j => j.State == MatchState.Running).ToList();
                 foreach (var job in _jobs.Where(j => j.State is MatchState.Queued or MatchState.Running))
                 {
                     // Paused for a technical problem: its row keeps saying so; ResumeTechnicalAsync decides.
@@ -1514,7 +1519,9 @@ namespace Abra.MatchControl
                         if (closed != null && !job.Paused) toPause.Add(job);
                         else if (closed == null && job.HoursPaused) toResume.Add(job);
                     }
-                    string? waiting = closed == null ? (down == null ? null : $"Waiting: {down}")
+                    var holder = job.State == MatchState.Queued ? HeldBy(job, playing) : null;
+                    string? held = holder == null ? null : $"Waiting for the live page: the tournament match {holder.Home} v {holder.Away} is playing";
+                    string? waiting = closed == null ? (down == null ? held : $"Waiting: {down}")
                         : job.State == MatchState.Queued ? $"Waiting: {closed}"
                         : job.Paused && !job.HoursPaused && !toPause.Contains(job) ? null      // the operator's pause; theirs to resume
                         : $"Paused for opening hours: {closed}";
@@ -1548,6 +1555,22 @@ namespace Abra.MatchControl
         private bool OnAirCapable(MatchJob job) => OnAirCapable(job, _options.PublishUrl);
         internal static bool OnAirCapable(MatchJob job, string? publishUrl) => job.StreamFallback && !job.Stream && !job.OffAir && !string.IsNullOrEmpty(publishUrl);
 
+        /// <summary>A tournament's match. Not by its id alone: one that another program asked for has only the name.</summary>
+        internal static bool OfTournament(MatchJob job) => !string.IsNullOrEmpty(job.Tournament) || job.TournamentId != null;
+
+        /// <summary>
+        /// The tournament match that keeps the live page from <paramref name="job"/>, a queued streamed match of its own; null
+        /// when it may start. A tournament's parallel matches take turns on the page while the streamed lane is idle, and a
+        /// request accepted then took it from them (2026 Brill Cup, 2026-12-29). A tournament's own streamed match is never
+        /// held, and a match that is paused or plays the rest offline holds nothing. <paramref name="active"/>: the matches
+        /// playing or starting.
+        /// </summary>
+        internal static MatchJob? HeldBy(MatchJob job, IEnumerable<MatchJob> active, string? publishUrl)
+            => !job.Stream || job.Parallel || OfTournament(job) ? null
+             : active.Where(j => OfTournament(j) && !j.Paused && OnAirCapable(j, publishUrl)).OrderByDescending(j => j.OnAir).FirstOrDefault();
+
+        private MatchJob? HeldBy(MatchJob job, IEnumerable<MatchJob> active) => HeldBy(job, active, _options.PublishUrl);
+
         /// <summary>
         /// Takes a match off the live page for good: it plays the rest offline, and the next pass of
         /// <see cref="PutOnAir"/> puts another running match there. False when there is no such job.
@@ -1562,7 +1585,7 @@ namespace Abra.MatchControl
                 job.OffAir = true;
                 Save();
             }
-            if (job.OnAir) SetOnAir(job, false);
+            LeavePage(job);
             _log.LogInformation("Match {Id} ({Title}) plays the rest offline.", job.Id, job.Title);
             return true;
         }
@@ -1597,11 +1620,12 @@ namespace Abra.MatchControl
 
         /// <summary>
         /// The match to put on the live page when the streamed lane is idle: among the running matches that may go
-        /// on air, the one with the most boards still to play (the longest left to watch); a tie to the earlier
+        /// on air, a tournament's before any other, then the one with the most boards still to play (the longest left to watch); a tie to the earlier
         /// round, then the one that started first. Null when there is none.
         /// </summary>
         internal static MatchJob? PickOnAir(IEnumerable<MatchJob> running)
-            => running.OrderByDescending(j => j.Boards - (j.Live?.Played ?? 0))
+            => running.OrderByDescending(OfTournament)
+                      .ThenByDescending(j => j.Boards - (j.Live?.Played ?? 0))
                       .ThenBy(j => j.Round)
                       .ThenBy(j => j.StartedUtc ?? DateTime.MaxValue)
                       .FirstOrDefault();
@@ -1675,7 +1699,8 @@ namespace Abra.MatchControl
                         // A match whose engine is outside its hours is passed over, not waited for: DownTwo's
                         // request at 13:00 must not hold the live page until 06:00 (engines.json "hours").
                         var next = _jobs.FirstOrDefault(j => j.State == MatchState.Queued && !j.Parallel && OnStream(j) == streamed
-                                                            && Blocked(j, engines, now) == null);
+                                                            && Blocked(j, engines, now) == null
+                                                            && (!streamed || HeldBy(j, busy) == null));
                         if (next != null && EnginesFree(next, busy, engines))
                         {
                             starts.Add((lane, next));
@@ -1718,6 +1743,7 @@ namespace Abra.MatchControl
                     if (lane >= 0) lanes[lane] = task;
                 }
                 if (!streamStarting) PutOnAir(lanes[0] is { IsCompleted: false }, false, active.Values, stoppingToken);
+                PublishScreens(lanes[0] is { IsCompleted: false } streamedTask && active.TryGetValue(streamedTask, out var streamedJob) && OnStream(streamedJob) ? streamedJob : null, now, stoppingToken);
                 PublishNext(engines, now, stoppingToken);   // the live page's "Streaming next" (MatchRunner.Next.cs)
                 PublishIdle(stoppingToken);                 // and its idle page once nothing is left (MatchRunner.Idle.cs)
                 // One wait on the wake signal at a time: a fresh WaitAsync every pass would leave the old ones
@@ -2021,6 +2047,7 @@ namespace Abra.MatchControl
                 if (job.Pace > 0) args.AddRange(new[] { "--watch-pace", job.Pace.ToString() });
                 if (TournamentLink(job, _options.SiteUrl) is { } link)
                     args.AddRange(new[] { "--watch-link", link.Url, "--watch-link-text", link.Text });
+                job.Beside = false;   // PublishScreens puts it there again
                 WriteOnAirFile(job, job.OnAir);
             }
             args.AddRange(TournamentArguments(job));
@@ -2196,7 +2223,7 @@ namespace Abra.MatchControl
             // A completed match goes into the live host's past matches. The host files one it saw finish, so for a
             // match on the page it is asked first: a final state that never reached it must not cost the list the match.
             if (job.State == MatchState.Finished && job.Played is int played && played > 0 && played == job.Total
-                && !((OnStream(job) || job.OnAir) && await FiledByHostAsync(job, runStartedUtc, stoppingToken).ConfigureAwait(false)))
+                && !((OnStream(job) || job.OnAir || job.Beside) && await FiledByHostAsync(job, runStartedUtc, stoppingToken).ConfigureAwait(false)))
                 await FilePastAsync(job, outFile, stoppingToken).ConfigureAwait(false);
 
             // The review runs beside whatever plays next; the result is already on the page and in jobs.json.

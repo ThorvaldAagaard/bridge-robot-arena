@@ -75,7 +75,7 @@ namespace Abra.LiveHost
     /// the viewer is ready for it, from the newest state, so a slow viewer skips states and can
     /// never miss a scoresheet change (it is told by version, not by message).</para>
     /// </summary>
-    public sealed class LiveHost : IDisposable
+    public sealed partial class LiveHost : IDisposable
     {
         private const int MaxExplanationChars = 300;
         private const long MaxPublishBytes = 32 * 1024 * 1024;
@@ -100,16 +100,6 @@ namespace Abra.LiveHost
         private DateTime _eventUpdatedUtc;
         private bool _eventShown;
 
-        // The match as last published, and what was derived from it.
-        private string? _matchRaw;
-        private string? _matchId;
-        private JsonObject? _table;               // slimmed, without rows
-        private JsonArray? _rows;                 // slimmed
-        // Each room's finished results not scored yet (room -> board -> result), for an older SeatMatch: KeepRoomResults.
-        private readonly Dictionary<string, Dictionary<string, JsonNode>> _roomResults = new();
-        private readonly Dictionary<string, string> _handviewers = new(StringComparer.OrdinalIgnoreCase);
-        private string? _pbnText, _pbnName;
-
         // Double dummy on the live tables (Match Control's per-match "Double dummy on the live tables", posted to
         // /publish-dd): sent to every viewer as host.dd; the page solves it in the browser. Kept in data/dd.txt.
         private bool _liveDd;
@@ -126,22 +116,12 @@ namespace Abra.LiveHost
         // The review of the match on screen (Match Control, after the match: /publish-analysis): "pending",
         // "failed", or the summary with state "done". Sent in full frames as "analysis"; the audited PBN it
         // brings replaces the one SeatMatch posted, for the download and the past match. Kept in data/analysis.json.
-        private JsonObject? _analysis;
-        private string? _analysisPbn;
         private readonly string _analysisFile;
 
-        private LiveMode _mode = LiveMode.Idle;
-        private DateTime _lastPostUtc = DateTime.MinValue;
-        private DateTime? _finishedAtUtc;
         private string? _next;
         private DateTime _nextStamp;
         private bool _dirty;
         private DateTime _savedUtc = DateTime.MinValue;
-
-        // Frames, rebuilt lazily after a change. "Complete" replaces the page's state; "table" merges.
-        private int _completeVersion;
-        private byte[]? _completeFrame, _tableFrame;
-        private string? _rowsJson;
 
         public string Url { get; }
         public bool ListensOnNetwork { get; }
@@ -185,6 +165,7 @@ namespace Abra.LiveHost
 
             lock (_gate)
             {
+                ReadScreens();
                 Restore();
                 // A restart while an unrelated match is on (or the fix for one) applies the same rule.
                 if (_table != null && _mode is LiveMode.Live or LiveMode.Interrupted) SetAsideEventUnlessPlaying(_table);
@@ -204,9 +185,9 @@ namespace Abra.LiveHost
         {
             lock (_gate)
             {
-                _lastPostUtc = DateTime.UtcNow;
                 if (body == _matchRaw)
                 {
+                    _lastPostUtc = DateTime.UtcNow;
                     // A heartbeat: nothing new, but the match is alive.
                     if (_mode == LiveMode.Interrupted) SetMode(IsFinished(_table) ? LiveMode.Finished : LiveMode.Live);
                     return true;
@@ -217,33 +198,31 @@ namespace Abra.LiveHost
                 catch (JsonException) { return false; }
 
                 string id = state["matchId"]?.GetValue<string>() ?? "";
+                if (TakeBeside(id, body, state)) return true;
                 bool newMatch = id != _matchId;
                 if (newMatch)
                 {
-                    LeaveUnfinished(id);
-                    _handviewers.Clear();
-                    _roomResults.Clear();
-                    _pbnText = _pbnName = null;
-                    _finishedAtUtc = null;
-                    _rowsJson = null;
-                    _analysis = null;
-                    _analysisPbn = null;
+                    var before = _main;
+                    if (before.Id is { } old && _besideIds.Contains(old)) { ForgetUnfinished(id); _beside.Add(before); }   // it goes on beside this one
+                    else LeaveUnfinished(id);
+                    _main = new Screen { Mode = before.Mode };
                     try { File.Delete(_analysisFile); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                     Log($"New match: {state["home"]} v {state["away"]}, {state["boardsTotal"]} boards");
                     SetAsideEventUnlessPlaying(state);
                 }
+                _lastPostUtc = DateTime.UtcNow;
                 _matchRaw = body;
                 _matchId = id;
-                Slim(state);
+                Slim(_main, state);
 
                 bool finished = IsFinished(_table);
                 if (finished && _finishedAtUtc == null) _finishedAtUtc = DateTime.UtcNow;
                 var mode = finished ? LiveMode.Finished : LiveMode.Live;
                 if (mode != _mode || newMatch) SetMode(mode, force: true);
-                else Invalidate(complete: false);
+                else Invalidate(_main, complete: false);
                 _dirty = true;
                 if (finished || newMatch) Save();
-                if (finished) Archive();
+                if (finished) Archive(_main);
                 return true;
             }
         }
@@ -299,7 +278,7 @@ namespace Abra.LiveHost
         /// finished result is remembered here until its board's row arrives, and given to the page as
         /// SeatMatch now does itself. A state that has <c>roomResults</c> is left alone.
         /// </summary>
-        private void KeepRoomResults(JsonObject table, JsonArray rows)
+        private static void KeepRoomResults(Screen m, JsonObject table, JsonArray rows)
         {
             if (table.ContainsKey("roomResults")) return;
             if (table["rooms"] is JsonObject rooms)
@@ -307,12 +286,12 @@ namespace Abra.LiveHost
                     if (roomNode is JsonObject room && room["phase"]?.GetValue<string>() == "done"
                         && room["result"] is JsonObject result && room["board"]?.GetValue<string>() is string board)
                     {
-                        if (!_roomResults.TryGetValue(roomName, out var byBoard)) _roomResults[roomName] = byBoard = new();
+                        if (!m.RoomResults.TryGetValue(roomName, out var byBoard)) m.RoomResults[roomName] = byBoard = new();
                         byBoard[board] = result.DeepClone();
                     }
             var scored = rows.OfType<JsonObject>().Select(r => r["board"]?.GetValue<string>()).OfType<string>().ToHashSet();
             var out_ = new JsonObject();
-            foreach (var (roomName, byBoard) in _roomResults)
+            foreach (var (roomName, byBoard) in m.RoomResults)
             {
                 foreach (var board in byBoard.Keys.Where(scored.Contains).ToList()) byBoard.Remove(board);
                 var o = new JsonObject();
@@ -323,7 +302,7 @@ namespace Abra.LiveHost
         }
 
         /// <summary>Splits a published state into the table part and the scoresheet, and strips what a viewer does not need.</summary>
-        private void Slim(JsonObject state)
+        private static void Slim(Screen m, JsonObject state)
         {
             var table = (JsonObject)state.DeepClone();
             var rows = table["rows"] as JsonArray ?? new JsonArray();
@@ -342,16 +321,16 @@ namespace Abra.LiveHost
                                 if (meaning.Length == 0) call.Remove("explanation"); else call["explanation"] = meaning;
                             }
                     if (room["result"] is JsonObject result)
-                        LinkHandviewer(_handviewers, result, room["board"]?.GetValue<string>() ?? "", roomName);
+                        LinkHandviewer(m.Handviewers, result, room["board"]?.GetValue<string>() ?? "", roomName, Query(m.Id));
                 }
             }
             foreach (var row in rows.OfType<JsonObject>())
             {
                 string board = row["board"]?.GetValue<string>() ?? "";
-                if (row["open"] is JsonObject open) LinkHandviewer(_handviewers, open, board, "Open");
-                if (row["closed"] is JsonObject closed) LinkHandviewer(_handviewers, closed, board, "Closed");
+                if (row["open"] is JsonObject open) LinkHandviewer(m.Handviewers, open, board, "Open", Query(m.Id));
+                if (row["closed"] is JsonObject closed) LinkHandviewer(m.Handviewers, closed, board, "Closed", Query(m.Id));
             }
-            KeepRoomResults(table, rows);
+            KeepRoomResults(m, table, rows);
 
             if (table["resultFile"] is JsonObject file)
             {
@@ -359,21 +338,21 @@ namespace Abra.LiveHost
                 if (file["text"]?.GetValue<string>() is string text)
                 {
                     // A post after the review (a heartbeat, a re-sent final state) keeps the audited PBN.
-                    _pbnText = _analysisPbn ?? text;
-                    _pbnName = name;
+                    m.PbnText = m.AnalysisPbn ?? text;
+                    m.PbnName = name;
                 }
                 // The path is a folder on the match PC: no business on a public page.
-                table["resultFile"] = _pbnText == null ? null : new JsonObject { ["name"] = name, ["url"] = "match.pbn" };
+                table["resultFile"] = m.PbnText == null ? null : new JsonObject { ["name"] = name, ["url"] = "match.pbn" + Query(m.Id) };
             }
 
             string rowsJson = rows.ToJsonString();
-            bool rowsChanged = rowsJson != _rowsJson;
-            _table = table;
-            _rows = rows;
+            bool rowsChanged = rowsJson != m.RowsJson;
+            m.Table = table;
+            m.Rows = rows;
             if (rowsChanged)
             {
-                _rowsJson = rowsJson;
-                _completeVersion++;
+                m.RowsJson = rowsJson;
+                m.CompleteVersion++;
             }
         }
 
@@ -394,12 +373,12 @@ namespace Abra.LiveHost
         }
 
         /// <summary>Keeps the handviewer URL here and gives the viewer a short link that redirects to it.</summary>
-        private static void LinkHandviewer(Dictionary<string, string> handviewers, JsonObject result, string board, string room)
+        private static void LinkHandviewer(Dictionary<string, string> handviewers, JsonObject result, string board, string room, string query = "")
         {
             if (result["handviewer"]?.GetValue<string>() is not string url) return;
             string key = $"{board}/{room}";
             handviewers[key] = url;
-            result["handviewer"] = $"hv/{Uri.EscapeDataString(board)}/{room}";
+            result["handviewer"] = $"hv/{Uri.EscapeDataString(board)}/{room}{query}";
         }
 
         /// <summary>
@@ -445,6 +424,7 @@ namespace Abra.LiveHost
                             Save();
                             break;
                     }
+                    TickBeside(now);
                     if (ReadNext()) Invalidate(complete: true);
                     if (_queuedTitle != null && now - _queuedStampUtc > QueuedExpiry)
                     {
@@ -495,9 +475,10 @@ namespace Abra.LiveHost
             return n + (t is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" });
         }
 
-        private string Describe() => _table == null
+        private string Describe() => Describe(_main);
+        private static string Describe(Screen m) => m.Table is not { } t
             ? "no match"
-            : $"{_table["home"]} {_table["homeImps"]} - {_table["awayImps"]} {_table["away"]}, {_table["boardsDone"]} of {_table["boardsTotal"]} boards";
+            : $"{t["home"]} {t["homeImps"]} - {t["awayImps"]} {t["away"]}, {t["boardsDone"]} of {t["boardsTotal"]} boards";
 
         // ------------------------------------------------------------------ Persistence
 
@@ -551,7 +532,7 @@ namespace Abra.LiveHost
                 if (JsonNode.Parse(body) is not JsonObject state) return;
                 _matchRaw = body;
                 _matchId = state["matchId"]?.GetValue<string>();
-                Slim(state);
+                Slim(_main, state);
                 RestoreAnalysis();
                 _lastPostUtc = meta?.LastPostUtc ?? File.GetLastWriteTimeUtc(_matchFile);
                 _finishedAtUtc = meta?.FinishedAtUtc;
@@ -564,7 +545,7 @@ namespace Abra.LiveHost
                     null => IsFinished(_table) ? LiveMode.Finished : LiveMode.Interrupted,
                 };
                 // A match that finished before the archive existed (or before a crash mid-write) is filed now.
-                if (IsFinished(_table) && _matchId != null && !_past.Any(p => p.Id == _matchId)) Archive();
+                if (IsFinished(_table) && _matchId != null && !_past.Any(p => p.Id == _matchId)) Archive(_main);
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             {
@@ -581,13 +562,21 @@ namespace Abra.LiveHost
 
         // ------------------------------------------------------------------ Frames
 
-        /// <summary>Drops the cached frames and wakes every viewer. Under the gate.</summary>
+        /// <summary>Something every page shows has changed: drops all cached frames and wakes every viewer. Under the gate.</summary>
         private void Invalidate(bool complete)
         {
-            if (complete) _completeVersion++;
-            _completeFrame = null;
-            _tableFrame = null;
+            Invalidate(_main, complete);
+            foreach (var s in _beside) Invalidate(s, complete);
             foreach (var v in _viewers) v.Signal.Writer.TryWrite(true);
+        }
+
+        /// <summary>One match has changed: drops its cached frames and wakes the viewers it is shown to. Under the gate.</summary>
+        private void Invalidate(Screen m, bool complete)
+        {
+            if (complete) m.CompleteVersion++;
+            m.CompleteFrame = null;
+            m.TableFrame = null;
+            foreach (var v in _viewers) if ((ScreenOf(v.Match) ?? _main) == m) v.Signal.Writer.TryWrite(true);
         }
 
         /// <summary>When this exe was built, for the page's footer: the public page is the one embedded HERE.</summary>
@@ -598,44 +587,50 @@ namespace Abra.LiveHost
             catch { return ""; }
         }
 
-        private JsonObject HostPart() => new()
+        private JsonObject HostPart(Screen m) => new()
         {
-            ["mode"] = _mode.ToString().ToLowerInvariant(),
+            ["mode"] = m.Mode.ToString().ToLowerInvariant(),
             ["version"] = Version,
             ["dd"] = _liveDd,
             ["next"] = _next,
             ["queued"] = _queuedTitle == null ? null : new JsonObject { ["title"] = _queuedTitle, ["at"] = _queuedAtMs },
-            ["since"] = _mode switch
+            ["screens"] = ScreensPart(),
+            ["since"] = m.Mode switch
             {
-                LiveMode.Finished => _finishedAtUtc is DateTime f ? new DateTimeOffset(f).ToUnixTimeMilliseconds() : null,
-                LiveMode.Interrupted or LiveMode.Idle when _lastPostUtc != DateTime.MinValue => new DateTimeOffset(_lastPostUtc).ToUnixTimeMilliseconds(),
+                LiveMode.Finished => m.FinishedAtUtc is DateTime f ? new DateTimeOffset(f).ToUnixTimeMilliseconds() : null,
+                LiveMode.Interrupted or LiveMode.Idle when m.LastPostUtc != DateTime.MinValue => new DateTimeOffset(m.LastPostUtc).ToUnixTimeMilliseconds(),
                 _ => null,
             },
         };
 
-        /// <summary>The frame for a viewer that has seen <paramref name="seenVersion"/>. Under the gate.</summary>
-        private (byte[] Frame, int Version) FrameFor(int seenVersion)
+        /// <summary>The frame for a viewer: of the match it chose while that is shown, else of the page's own. Under the gate.</summary>
+        private byte[] FrameFor(Viewer viewer)
         {
-            if (seenVersion != _completeVersion)
+            var m = ScreenOf(viewer.Match) ?? _main;
+            if (viewer.Seen != m || viewer.SeenVersion != m.CompleteVersion)
             {
-                _completeFrame ??= Encode(BuildState(withRows: true));
-                return (_completeFrame, _completeVersion);
+                viewer.Seen = m;
+                viewer.SeenVersion = m.CompleteVersion;
+                return m.CompleteFrame ??= Encode(BuildState(m, withRows: true));
             }
-            _tableFrame ??= Encode(BuildState(withRows: false));
-            return (_tableFrame, _completeVersion);
+            return m.TableFrame ??= Encode(BuildState(m, withRows: false));
         }
 
-        private JsonObject BuildState(bool withRows)
+        private JsonObject BuildState(Screen m, bool withRows)
         {
-            var state = _table == null ? new JsonObject() : (JsonObject)_table.DeepClone();
-            state["host"] = HostPart();
+            var state = m.Table == null ? new JsonObject() : (JsonObject)m.Table.DeepClone();
+            state["host"] = HostPart(m);
             if (withRows)
             {
-                _eventShown = EventIsFresh;
-                if (_eventShown) state["event"] = _event!.DeepClone();
+                // The event names the match it is playing, which is the page's own.
+                if (m == _main)
+                {
+                    _eventShown = EventIsFresh;
+                    if (_eventShown) state["event"] = _event!.DeepClone();
+                }
                 state["full"] = true;
-                state["rows"] = _rows == null ? new JsonArray() : _rows.DeepClone();
-                if (_analysis != null) state["analysis"] = _analysis.DeepClone();
+                state["rows"] = m.Rows == null ? new JsonArray() : m.Rows.DeepClone();
+                if (m.Analysis != null) state["analysis"] = m.Analysis.DeepClone();
             }
             return state;
         }
@@ -686,6 +681,16 @@ namespace Abra.LiveHost
                 {
                     if (!MayPublish(request)) { response.StatusCode = 403; response.Close(); return; }
                     SetLiveDd(request.QueryString["on"] == "1");
+                    response.StatusCode = 204;
+                    response.Close();
+                    return;
+                }
+                // ?main=<id>&beside=<id>,<id>: which matches are live (LiveHost.Screens.cs).
+                if (request.HttpMethod == "POST" && path.TrimEnd('/') == "/publish-screens")
+                {
+                    if (!MayPublish(request)) { response.StatusCode = 403; response.Close(); return; }
+                    SetScreens(request.QueryString["main"] is { Length: > 0 } main ? main : null,
+                               (request.QueryString["beside"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
                     response.StatusCode = 204;
                     response.Close();
                     return;
@@ -748,6 +753,11 @@ namespace Abra.LiveHost
                     response.Close();
                     return;
                 }
+                // The match an address names (?match=): where it is shown now, or, once it has left the page, its past match.
+                string? wanted = request.QueryString["match"];
+                Screen? chosen;
+                lock (_gate) chosen = ScreenOf(wanted);
+                bool left = chosen == null && wanted != null && PastId.IsMatch(wanted) && File.Exists(PastFile(wanted));
                 if (path == "/past" || path.StartsWith("/past/", StringComparison.Ordinal))
                 {
                     await ServePastAsync(response, path).ConfigureAwait(false);
@@ -762,25 +772,26 @@ namespace Abra.LiveHost
                 {
                     string key = Uri.UnescapeDataString(path["/hv/".Length..]);
                     string? target;
-                    lock (_gate) _handviewers.TryGetValue(key, out target);
+                    if (left) { Redirect(response, $"../../past/{wanted}/hv/{path["/hv/".Length..]}"); return; }
+                    lock (_gate) (chosen ?? _main).Handviewers.TryGetValue(key, out target);
                     if (target == null) { response.StatusCode = 404; response.Close(); return; }
-                    response.Redirect(WithBoardLabel(target, key));
-                    response.Close();
+                    await ForwardAsync(response, WithBoardLabel(target, key)).ConfigureAwait(false);
                     return;
                 }
                 switch (path.TrimEnd('/'))
                 {
                     case "":
                     case "/index.html":
+                        if (left) { Redirect(response, $"past/{wanted}/"); break; }
                         await WriteAsync(response, "text/html; charset=utf-8", _page).ConfigureAwait(false);
                         break;
                     case "/state":
                         byte[] frame;
-                        lock (_gate) frame = Encoding.UTF8.GetBytes(BuildState(withRows: true).ToJsonString());
+                        lock (_gate) frame = Encoding.UTF8.GetBytes(BuildState(chosen ?? _main, withRows: true).ToJsonString());
                         await WriteAsync(response, "application/json; charset=utf-8", frame).ConfigureAwait(false);
                         break;
                     case "/events":
-                        await StreamAsync(response).ConfigureAwait(false);
+                        await StreamAsync(response, request.QueryString["tab"], wanted).ConfigureAwait(false);
                         break;
                     case "/results.html":
                         // The event's full results, as uploaded. Read from disk on each request: it is written
@@ -797,7 +808,8 @@ namespace Abra.LiveHost
                         break;
                     case "/match.pbn":
                         string? pbn, name;
-                        lock (_gate) { pbn = _pbnText; name = _pbnName; }
+                        if (left) { Redirect(response, $"past/{wanted}/match.pbn"); break; }
+                        lock (_gate) { pbn = (chosen ?? _main).PbnText; name = (chosen ?? _main).PbnName; }
                         if (pbn == null) { response.StatusCode = 404; response.Close(); break; }
                         response.Headers["Content-Disposition"] = $"attachment; filename=\"{SafeFileName(name)}\"";
                         // Boards 1, 2, ... as the page numbers them; the header says which deal each one is.
@@ -805,7 +817,7 @@ namespace Abra.LiveHost
                         break;
                     case "/health":
                         string health;
-                        lock (_gate) health = $"{_mode.ToString().ToLowerInvariant()} viewers={_viewers.Count}";
+                        lock (_gate) health = $"{_mode.ToString().ToLowerInvariant()} viewers={ViewerCount()}";
                         await WriteAsync(response, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(health)).ConfigureAwait(false);
                         break;
                     default:
@@ -1189,6 +1201,13 @@ namespace Abra.LiveHost
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Could not save the review: {ex.Message}"); }
                     Invalidate(complete: true);
                 }
+                if (_beside.FirstOrDefault(s => s.Id == matchId) is { } beside)
+                {
+                    beside.Analysis = (JsonObject)analysis.DeepClone();
+                    if (pbnText != null && beside.PbnText != null) beside.AnalysisPbn = beside.PbnText = pbnText;
+                    Invalidate(beside, complete: true);
+                    filed = true;
+                }
                 if (!onScreen && !filed) return 404;
                 Log($"Review of {matchId}: {state}{(onScreen ? "" : " (past match)")}");
             }
@@ -1421,13 +1440,13 @@ namespace Abra.LiveHost
 
         private static double Num(JsonNode? n) => n is JsonValue v && v.TryGetValue(out double d) ? d : 0;
 
-        /// <summary>Files the finished match on screen (again, if a later post changed it). Under the gate.</summary>
-        private void Archive()
+        /// <summary>Files a finished match on screen (again, if a later post changed it). Under the gate.</summary>
+        private void Archive(Screen m)
         {
-            if (_table == null || _matchId == null || IsDeleted(_matchId)) return;
-            if (FilePast(_matchId, _table, _rows ?? new JsonArray(), _handviewers, _pbnName, _pbnText,
-                    new DateTimeOffset(_finishedAtUtc ?? DateTime.UtcNow).ToUnixTimeMilliseconds(), _analysis) == true)
-                Log($"Filed as a past match: {Describe()}");
+            if (m.Table == null || m.Id == null || IsDeleted(m.Id)) return;
+            if (FilePast(m.Id, m.Table, m.Rows ?? new JsonArray(), m.Handviewers, m.PbnName, m.PbnText,
+                    new DateTimeOffset(m.FinishedAtUtc ?? DateTime.UtcNow).ToUnixTimeMilliseconds(), m.Analysis) == true)
+                Log($"Filed as a past match: {Describe(m)}");
         }
 
         /// <summary>
@@ -1489,6 +1508,7 @@ namespace Abra.LiveHost
                     WriteAtomic(PastIndexFile, JsonSerializer.Serialize(left, PastJson));
                     _past = left;
                     File.Delete(PastFile(id));
+                    if (_beside.RemoveAll(s => s.Id == id) > 0) Invalidate(complete: true);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -1597,20 +1617,33 @@ namespace Abra.LiveHost
         /// <summary>The match on screen gives way to match <paramref name="next"/>: noted when it was not finished. Under the gate.</summary>
         private void LeaveUnfinished(string next)
         {
+            ForgetUnfinished(next);   // back on the page
+            NoteUnfinished(_main);
+        }
+
+        private void ForgetUnfinished(string id)
+        {
             var all = ReadUnfinished();
-            bool changed = all.Remove(next);   // back on the page
-            if (_table != null && !IsFinished(_table) && _matchId is { } id && PastId.IsMatch(id))
+            if (all.Remove(id)) WriteUnfinished(all);
+        }
+
+        /// <summary>How far a match is that leaves the page before its end. Under the gate.</summary>
+        private void NoteUnfinished(Screen m)
+        {
+            if (m.Table is not { } table || IsFinished(table) || m.Id is not { } id || !PastId.IsMatch(id)) return;
+            var all = ReadUnfinished();
+            all[id] = new UnfinishedMatch
             {
-                all[id] = new UnfinishedMatch
-                {
-                    Home = _table["home"]?.ToString() ?? "", Away = _table["away"]?.ToString() ?? "", Title = _table["title"]?.ToString(),
-                    HomeImps = Num(_table["homeImps"]) + Num(_table["carryHome"]), AwayImps = Num(_table["awayImps"]) + Num(_table["carryAway"]),
-                    Played = (_rows ?? new JsonArray()).OfType<JsonObject>().Count(r => r["carried"]?.GetValue<bool>() != true),
-                    Total = (int)Num(_table["boardsTotal"]), LeftAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                };
-                changed = true;
-            }
-            if (!changed) return;
+                Home = table["home"]?.ToString() ?? "", Away = table["away"]?.ToString() ?? "", Title = table["title"]?.ToString(),
+                HomeImps = Num(table["homeImps"]) + Num(table["carryHome"]), AwayImps = Num(table["awayImps"]) + Num(table["carryAway"]),
+                Played = (m.Rows ?? new JsonArray()).OfType<JsonObject>().Count(r => r["carried"]?.GetValue<bool>() != true),
+                Total = (int)Num(table["boardsTotal"]), LeftAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            };
+            WriteUnfinished(all);
+        }
+
+        private void WriteUnfinished(Dictionary<string, UnfinishedMatch> all)
+        {
             var newest = all.OrderByDescending(m => m.Value.LeftAt).Take(MaxUnfinished).ToDictionary(m => m.Key, m => m.Value);
             try { WriteAtomic(UnfinishedFile, JsonSerializer.Serialize(newest, PastJson)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log($"Could not note the unfinished match: {ex.Message}"); }
@@ -1658,6 +1691,27 @@ namespace Abra.LiveHost
             response.Close();
         }
 
+        /// <summary>The longest address sent as a redirect: a proxy in front may refuse a reply whose headers fill
+        /// its buffer (nginx: 4 KB by default, answered as 502 Bad Gateway).</summary>
+        internal const int MaxRedirectLength = 2000;
+
+        /// <summary>Sends the browser on to another site. A handviewer address holds the whole board with every
+        /// alert, so a long one goes in a small page that forwards at once, not in a header.</summary>
+        private static async Task ForwardAsync(HttpListenerResponse response, string url)
+        {
+            if (url.Length <= MaxRedirectLength)
+            {
+                response.Redirect(url);
+                response.Close();
+                return;
+            }
+            string target = WebUtility.HtmlEncode(url);
+            await WriteAsync(response, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(
+                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Opening the board</title>"
+                + $"<meta http-equiv=\"refresh\" content=\"0;url={target}\"></head>"
+                + $"<body><p><a href=\"{target}\">Open the board</a></p></body></html>")).ConfigureAwait(false);
+        }
+
         private static void NotFound(HttpListenerResponse response)
         {
             response.StatusCode = 404;
@@ -1691,16 +1745,18 @@ namespace Abra.LiveHost
             string sub = rest[(slash + 1)..];
             if (sub is "" or "index.html")
             {
-                bool onPage;
+                bool onPage, beside;
                 string? live = null;
                 UnfinishedMatch? unfinished = null;
                 lock (_gate)
                 {
                     onPage = id == _matchId && _table != null && !IsFinished(_table);
+                    beside = _beside.Any(s => s.Id == id && !IsFinished(s.Table));
                     if (_table != null && _mode == LiveMode.Live) live = $"{_table["home"]} v {_table["away"]}";
                     if (!onPage && !File.Exists(PastFile(id))) ReadUnfinished().TryGetValue(id, out unfinished);
                 }
                 if (onPage) { Redirect(response, "../../"); return; }
+                if (beside) { Redirect(response, "../../" + Query(id)); return; }
                 if (!File.Exists(PastFile(id)))
                 {
                     if (unfinished == null) response.StatusCode = 404;
@@ -1739,8 +1795,7 @@ namespace Abra.LiveHost
             if (sub.StartsWith("hv/", StringComparison.Ordinal)
                 && file["handviewers"]?[Uri.UnescapeDataString(sub["hv/".Length..])]?.GetValue<string>() is string target)
             {
-                response.Redirect(WithBoardLabel(target, Uri.UnescapeDataString(sub["hv/".Length..])));
-                response.Close();
+                await ForwardAsync(response, WithBoardLabel(target, Uri.UnescapeDataString(sub["hv/".Length..]))).ConfigureAwait(false);
                 return;
             }
             NotFound(response);
@@ -1972,17 +2027,23 @@ namespace Abra.LiveHost
 
         private sealed class Viewer
         {
+            /// <summary>The browser tab, as the page names it (a random id): the same one after F5. A stream without one counts by itself.</summary>
+            public required string Tab { get; init; }
             public Channel<bool> Signal { get; } = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = true,
             });
+            /// <summary>The match it chose (<c>?match=</c>); null = the page's own.</summary>
+            public string? Match { get; init; }
+            /// <summary>The match it was last sent, and how much of it: another one is sent whole.</summary>
+            public Screen? Seen { get; set; }
             public int SeenVersion { get; set; } = -1;
         }
 
-        private async Task StreamAsync(HttpListenerResponse response)
+        private async Task StreamAsync(HttpListenerResponse response, string? tab, string? match)
         {
-            var viewer = new Viewer();
+            var viewer = new Viewer { Tab = tab is { Length: > 0 and <= 64 } ? tab : Guid.NewGuid().ToString("N"), Match = match };
             lock (_gate)
             {
                 if (_viewers.Count >= _options.MaxViewers)
@@ -2019,11 +2080,7 @@ namespace Abra.LiveHost
                         try
                         {
                             await viewer.Signal.Reader.ReadAsync(tick.Token).ConfigureAwait(false);
-                            lock (_gate)
-                            {
-                                (frame, int version) = FrameFor(viewer.SeenVersion);
-                                viewer.SeenVersion = version;
-                            }
+                            lock (_gate) frame = FrameFor(viewer);
                         }
                         catch (OperationCanceledException) when (!_stop.IsCancellationRequested)
                         {
@@ -2041,11 +2098,17 @@ namespace Abra.LiveHost
             }
         }
 
-        /// <summary>A named SSE event carrying the number of open streams -- connections, not people.</summary>
+        /// <summary>
+        /// How many browser tabs are watching; call it under the lock. Not the number of streams: one that was closed is only
+        /// noticed when a write to it fails, up to 30 s later, so every F5 would count its tab once more until then.
+        /// </summary>
+        private int ViewerCount() => _viewers.Select(v => v.Tab).Distinct(StringComparer.Ordinal).Count();
+
+        /// <summary>A named SSE event carrying the number of tabs watching -- tabs, not people.</summary>
         private byte[] ViewerCountFrame()
         {
             int count;
-            lock (_gate) count = _viewers.Count;
+            lock (_gate) count = ViewerCount();
             return Encoding.UTF8.GetBytes($"event: viewers\ndata: {count}\n\n");
         }
 

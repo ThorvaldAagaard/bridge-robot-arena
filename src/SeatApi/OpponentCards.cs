@@ -114,6 +114,7 @@ namespace SeatApi
             "Lia" => "ep_lia-21gf",
             "WBridge5" => "wb5",
             "BRL" => "SAYC",   // BRL-RL: a plain natural 5-card-major system, not WBridge5's (2026-12-06 probe)
+            "BRL-StrongPass" or "Stark-AlphaBridge" => "brl_fsp",   // the model both bid with, by its own name (2026-12-29)
             "Pidgin" => "VieNNa",
             "PowerShark" => "ep_shark-sayc",
             "MicroBridge" => "SAYC",
@@ -159,19 +160,23 @@ namespace SeatApi
 
         /// <summary>
         /// The card RoboBridge reads the engine <paramref name="name"/> (read as <paramref name="robot"/>) with, by the
-        /// engine's own name first. MortyAI, Jethro, Tenace, OpenBridge, Redoublet and Sid are read as GIB elsewhere (readAs), but they bid GIB 2/1
+        /// engine's own name first. MortyAI, Jethro, Tenace, OpenBridge, Redoublet, Sid and BridgeCup are read as GIB elsewhere (readAs), but they bid GIB 2/1
         /// as BBO plays it, which RoboBridge reads as GIB-BBO, as BBOBen, Rusty and DownTwo are; Jack plays
         /// GIBBO too. Before 2026-12-06 the three got Gib6 (GIB 6.2) and Jack fell through to Ben21. Null for
         /// BRL-StrongPass, whose strong pass no card describes: nothing is sent, as for BEN (BenReadName).
         /// </summary>
         public static string? RoboBridgeCard(string name, string robot) => name switch
         {
-            "MortyAI" or "MortyAINovel" or "Jethro" or "Tenace" or "OpenBridge" or "Redoublet" or "Sid" or "Jack" => "GIB-BBO",
+            "MortyAI" or "MortyAINovel" or "Jethro" or "Tenace" or "OpenBridge" or "Redoublet" or "Sid" or "BridgeCup" or "Jack" => "GIB-BBO",
             // BBA ZBridge's own card, which it reads since build 2026-12-11 (before, BBA's: Ben21).
             "BBAZBridge" => "BBA-ZBridge",
             // CardBot's own card, which RoboBridge lists in build 20261226.2217 (before, BEN's by its readAs: BEN-21GF).
             "CardBot" => "CardBot-RL",
-            "BRL-StrongPass" => null,
+            // Bridge Pro plays 21GF, which RoboBridge does not list. Of the cards it lists, Lia's is the nearest to Bridge Pro's own
+            // (40 of 210 settings differ; BBA-ZBridge 44, BEN-21GF 47): 1NT semi-forcing, Bergen, Multi-Landy, RKC 1430 (2026-12-27).
+            "BridgePro" => "LIA-21GF",
+            // Stark-AlphaBridge (2026-12-29) bids with the same strong-pass model as BRL-StrongPass.
+            "BRL-StrongPass" or "Stark-AlphaBridge" => null,
             _ => RoboBridgeCard(robot),
         };
 
@@ -212,9 +217,10 @@ namespace SeatApi
             // systems.conf, and its readAs GIB would give GIB 6.2's card.
             "OpenBridge" => "GIB-BBO",
             "Sid" => "GIB-BBO",         // likewise: it plays GIB-BBO
+            "BridgeCup" => "GIB-BBO",   // likewise: GIB-BBO is the only card it plays
             "Redoublet" => "GIB-BBO",   // likewise (2026-12-17): its authors' card is GIB-BBO without 22 settings
             "BBAZBridge" => "BBA-ZBridge",
-            "Jack" or "BRL-StrongPass" => null,
+            "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" => null,
             _ => robot switch
             {
                 "Brill" => "Brill-21GF",                // Brill and BrilliaNN

@@ -623,9 +623,9 @@ function controls(j) {
   if (j.state === 'Running' && heldByHours(j))
     return startNowButton(j) + `<button class="act stop" data-act="cancel" data-id="${j.id}" title="Stops the match now">■ Stop</button>` + paceButton(j);
   if (j.state === 'Running')
-    // Only the streamed match is on the live page; one off the stream (or parallel beside it) is not.
-    return (liveUrl && j.stream && !j.parallel
-        ? `<a class="live" href="${esc(liveUrl)}" target="_blank" rel="noopener" title="Watch it on the live page">● Live</a>` : '')
+    // Only a match on the live page: the streamed one, or a parallel one that is on air or beside it.
+    return (liveUrl && ((j.stream && !j.parallel) || j.onAir || j.beside)
+        ? `<a class="live" href="${esc(liveUrl)}${j.beside ? '?match=' + encodeURIComponent(j.id) : ''}" target="_blank" rel="noopener" title="Watch it on the live page">● Live</a>` : '')
       + (j.paused
         ? `<button class="act resume" data-act="resume" data-id="${j.id}" title="${j.technical ? `Carry on now: board ${esc(j.technical.board)} is played again` : 'Carry on with the next board'}">▶ Resume</button>`
         : `<button class="act pause" data-act="pause" data-id="${j.id}" title="Finishes the board being played, then waits">⏸ Pause</button>`)
@@ -714,7 +714,7 @@ async function loadJobs() {
     const state = j.state + (j.technical ? ' (paused: technical problem)' : j.paused ? ' (paused)' : '') + (j.closed ? ' · closed' : '') + (j.archived ? ' · archived' : '') + (j.recorded ? ' · from a file' : '')
       + (j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · parallel'
          : !j.stream && (j.state === 'Running' || j.state === 'Queued') ? ' · off stream' : '')
-      + (j.onAir ? ' · on the live page' : j.streamFallback && !j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · on air when idle' : '');
+      + (j.onAir || j.beside ? ' · on the live page' : j.streamFallback && !j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · on air when idle' : '');
     const label = j.eventId ? `${j.title} · round ${j.round}, match ${j.matchNo}` : j.title;
     // Why it failed, under the state -- a refused Continue otherwise looks like a run that just stopped.
     const error = ((j.state === 'Failed' || j.void) && j.error ?`<div class="err" title="${esc(j.error)}">${esc(j.error)}</div>` : '')

@@ -73,6 +73,16 @@
   footer a { color: inherit; }
   footer a:hover { color: var(--act); }
 
+  /* Several matches live at once: one tab each, above the scoreboard. */
+  #matchTabs { display: none; }
+  body.matches #app { grid-template-rows: 38px 110px minmax(0, 1fr) auto; }
+  body.matches #matchTabs { grid-column: 1 / 3; display: flex; justify-content: center; gap: 10px; min-width: 0; }
+  #matchTabs a { font-size: 18px; font-weight: 600; line-height: 36px; padding: 0 18px; border-radius: 9px; text-decoration: none; white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  #matchTabs a:hover { color: var(--ink); }
+  #matchTabs a.on { color: var(--ink); border-color: var(--act); }
+  #matchTabs .st { font-weight: 400; font-size: 14px; margin-left: 8px; }
+
   /* ---------------------------------------------------------------- scoreboard */
   header {
     grid-column: 1 / 3;
@@ -495,6 +505,9 @@
   body.mobile .final-card .analysis th, body.mobile .final-card .analysis td { padding: 1px 6px; }
   /* One table at a time on a phone: two tables, the scoresheet and the standings one under the other
      were ~2,150 px of scrolling. The tabs follow the room still playing until the viewer picks one. */
+  body.mobile.matches #matchTabs { order: 0; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  body.mobile #matchTabs a { flex: 1 1 auto; text-align: center; font-size: 14px; line-height: 1.3; padding: 6px 8px; }
+  body.mobile #matchTabs .st { font-size: 12px; margin-left: 4px; }
   #roomTabs { display: none; }
   body.mobile #roomTabs:not(:empty) { order: 1; display: flex; gap: 6px; }
   #roomTabs button { flex: 1; font: inherit; font-size: 14px; font-weight: 700; padding: 6px 8px; border-radius: 9px; cursor: pointer;
@@ -651,6 +664,7 @@
   <div class="d" id="pauseText"></div>
 </div>
 <div id="app">
+  <nav id="matchTabs" aria-label="Live matches"></nav>
   <header>
     <div class="team home"><span class="nm"><span id="homeName">Home</span><span class="ver card" id="homeCard" hidden></span><span class="ver" id="homeVer" hidden></span><span class="clock" id="homeClock"></span></span><span class="imps" id="homeImps">0</span><span class="co" id="homeCo"></span></div>
     <div class="mid">
@@ -1945,6 +1959,7 @@ function render() {
   s.rooms = s.rooms || {};
   s.rows = s.rows || [];
   const mode = hostMode(s);
+  renderMatchTabs(s);
   document.body.classList.toggle("idle", mode === "idle");
   document.getElementById("homeName").textContent = bareName(s.home, s.homeCard);
   document.getElementById("awayName").textContent = bareName(s.away, s.awayCard);
@@ -2033,6 +2048,26 @@ function render() {
   renderRv(true);
   renderPause(s, mode);
 }
+
+// The live matches, one tab each (the stream host's "screens"; none with a single match). Real links, so one can be
+// opened in a window of its own.
+function renderMatchTabs(s) {
+  const all = (s.host && s.host.screens) || [];
+  document.body.classList.toggle("matches", all.length > 1);
+  setHtml(document.getElementById("matchTabs"), all.length < 2 ? "" : all.map(m =>
+    `<a href="?match=${encodeURIComponent(m.id)}" data-match="${esc(m.id)}"${m.id === s.matchId ? ' class="on" aria-current="page"' : ""}>${esc(m.home)} v ${esc(m.away)}`
+    + (m.mode === "live" ? "" : `<span class="st">${m.mode === "finished" ? "finished" : "interrupted"}</span>`) + `</a>`).join(""));
+}
+document.getElementById("matchTabs").addEventListener("click", e => {
+  const a = e.target.closest("a[data-match]");
+  if (!a || e.ctrlKey || e.shiftKey || e.metaKey || e.button) return;
+  e.preventDefault();
+  if (state && a.dataset.match === state.matchId && a.dataset.match === chosenMatch) return;
+  chooseMatch(a.dataset.match);
+  if (reopenTimer) { clearTimeout(reopenTimer); reopenTimer = null; }
+  if (stream) { try { stream.close(); } catch (_) { } }
+  connect();
+});
 
 // The match is held between boards: pop up until it carries on (or the viewer closes it -- the
 // next pause, a new pausedSince, shows it again).
@@ -2396,21 +2431,51 @@ function scheduleRender() {
   requestAnimationFrame(() => { renderQueued = false; render(); });
 }
 
+// This tab, by a random id that survives F5 and goes with the tab: the stream host counts tabs, and would
+// otherwise count the stream F5 just closed as well, until it notices that it is dead.
+const TAB = (() => {
+  const fresh = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try {
+    let id = sessionStorage.getItem("watch.tab");
+    if (!id) sessionStorage.setItem("watch.tab", id = fresh());
+    return id;
+  } catch { return fresh(); }
+})();
+
+// The match this viewer chose (?match=), kept in the address; null = whatever is the page's own.
+let chosenMatch = ARCHIVE ? null : q.get("match");
+function chooseMatch(id) {
+  chosenMatch = id;
+  viewBoard = null;   // a board opened in the other match
+  const u = new URL(location.href);
+  u.searchParams.delete("board");
+  if (id) u.searchParams.set("match", id); else u.searchParams.delete("match");
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+}
+
 function connect() {
   const live = document.getElementById("live");
   if (ONCE || ARCHIVE) {
     // One state, no stream: a still for a screenshot (a headless browser never finishes a page
     // with an open event stream).
-    fetch("state").then(r => r.json()).then(s => { state = s; receivedAt = Date.now(); render(); });
+    fetch("state" + (chosenMatch ? "?match=" + encodeURIComponent(chosenMatch) : "")).then(r => r.json()).then(s => { state = s; receivedAt = Date.now(); render(); });
     return;
   }
-  const es = new EventSource("events");
+  const es = new EventSource("events?tab=" + encodeURIComponent(TAB) + (chosenMatch ? "&match=" + encodeURIComponent(chosenMatch) : ""));
+  stream = es;
   heardAt = Date.now();
   es.onopen = () => { live.classList.remove("off"); heardAt = Date.now(); };
   // SeatMatch's own page sends whole states; the stream host sends a whole one ("full") first and
   // whenever the scoresheet changes, and only the table part in between, to be merged.
   es.onmessage = e => {
+    if (es !== stream) return;   // the match before the switch
     const msg = JSON.parse(e.data);
+    // The chosen match has left the page: its result is among the past matches. One that was not over may come back
+    // (this stream then shows it again); until then the page's own match is shown.
+    if (chosenMatch && msg.full && msg.matchId !== chosenMatch && state && state.matchId === chosenMatch && state.finished) {
+      location.replace("past/" + encodeURIComponent(chosenMatch) + "/");
+      return;
+    }
     state = msg.full || !state ? msg : Object.assign({}, state, msg);
     receivedAt = heardAt = Date.now();
     scheduleRender();
@@ -2424,7 +2489,7 @@ function connect() {
     live.classList.add("off");
     if (es.readyState === EventSource.CLOSED) reconnect(es);
   };
-  // The stream host sends the number of open streams on connect and every 15 s; SeatMatch's own
+  // The stream host sends the number of tabs watching on connect and every 15 s; SeatMatch's own
   // server never does, so the counter stays hidden there.
   es.addEventListener("viewers", e => {
     heardAt = Date.now();
@@ -2432,7 +2497,6 @@ function connect() {
     document.getElementById("viewers").textContent =
       Number.isFinite(n) && n > 0 ? ` · ${n} watching` : "";
   });
-  stream = es;
 }
 
 // The stream as it stands, when anything last came down it, and the pending reopen.

@@ -101,17 +101,62 @@ namespace Abra.MatchControl.Tests
             Assert.Equal("CardBot-RL", SeatApi.OpponentCards.RoboBridgeCard("CardBot", "BEN"));   // its own card, not its readAs robot's
         }
 
-        /// <summary>Unknown to ABRA, Sid and Lundi were read as BEN by RoboBridge, and Sid was not described to a robot with a list.</summary>
+        /// <summary>Unknown to ABRA, Sid, BridgeCup and Lundi were read as BEN by RoboBridge, and the first two were not described to a robot with a list.</summary>
         [Theory]
         [InlineData("Sid", "GIB-BBO", "GIB-BBO")]
+        [InlineData("BridgeCup", "GIB-BBO", "GIB-BBO")]
         [InlineData("Lundi", "SAYC", "Pidgin")]
-        public void Sid_and_Lundi_are_read_by_the_system_they_play(string name, string roboBridge, string listed)
+        public void Sid_BridgeCup_and_Lundi_are_read_by_the_system_they_play(string name, string roboBridge, string listed)
         {
             var lists = new[] { "BEN-21GF", "GIB-BBO", "SAYC", "Pidgin" };
             var robot = Added(name, name);
             Assert.Equal(roboBridge, Sent("theirSystem", Added("RoboBridge"), robot, new(lists, true)));
             Assert.Equal(listed, CardAlignment.For(Added("CardBot"), robot, null, new(lists, false)).Told);
             Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("Sid", "GIB"));
+            Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("BridgeCup", "GIB"));
+        }
+
+        /// <summary>STARK AlphaBridge bids BRL's strong pass: told as that where it is listed, and never as a natural card.</summary>
+        [Fact]
+        public void Stark_AlphaBridge_is_read_as_the_strong_pass_it_plays()
+        {
+            var robot = Added("Stark", "STARK AlphaBridge G");
+            Assert.Equal("Stark-AlphaBridge", robot.KnownAs);
+            Assert.Equal("BRL-StrongPass", CardAlignment.For(Added("Brill"), robot, null, new(new[] { "Brill-21GF", "BRL-StrongPass" }, false)).Told);
+            Assert.Null(Sent("theirSystem", Added("RoboBridge"), robot, new(new[] { "BEN-21GF", "GIB-BBO", "SAYC" }, true)));
+            Assert.Null(SeatApi.OpponentCards.BenReadName("Stark-AlphaBridge", "BRL-StrongPass"));
+            Assert.Equal("brl_fsp", Sent("theirSystem", Added("Creole"), robot, new(null, false)));
+            Assert.Equal("brl_fsp", Sent("theirSystem", Added("Creole"), Added("BRL-StrongPass"), new(null, false)));
+            foreach (string reader in new[] { "CardBot", "Sid", "BrilliaNN" })
+                Assert.Equal("BRL-StrongPass", Sent("theirSystem", Added(reader), robot, new(new[] { "GIB-BBO", "BRL-StrongPass" }, false)));
+        }
+
+        /// <summary>Bridge Pro plays 21GF. BEN, which does not list that name, was told nothing, and RoboBridge read it as BEN.</summary>
+        [Theory]
+        [InlineData("RoboBridge", true, "LIA-21GF", "LIA-21GF", "BEN-21GF", "BBA-ZBridge")]
+        [InlineData("BEN", false, "BBA-21GF", "BEN-21GF", "GIB-BBO", "BBA-21GF")]
+        [InlineData("BBA ZBridge", false, "BBA-21GF", "21GF", "BBA-21GF")]
+        public void Bridge_Pro_is_read_as_the_nearest_card_listed(string reader, bool players, string told, params string[] lists)
+        {
+            var bridgePro = Added("Bridge Pro", "Bridge Pro");
+            var reads = new EngineReads(lists, players);
+            Assert.Equal("BridgePro", bridgePro.KnownAs);
+            Assert.Equal(told, Sent("theirSystem", Added(reader), bridgePro, reads) ?? CardAlignment.For(Added(reader), bridgePro, null, reads).Told);
+        }
+
+        /// <summary>A robot that lists 21GF, the name Bridge Pro gives its own system, is told that.</summary>
+        [Fact]
+        public void Bridge_Pros_own_name_for_its_system_goes_first()
+        {
+            var before = TeamArguments.AdvertisedDefault;
+            TeamArguments.AdvertisedDefault = e => e.Name == "Bridge Pro" ? "21GF" : null;
+            try
+            {
+                var bridgePro = Added("Bridge Pro", "Bridge Pro");
+                Assert.Equal("21GF", CardAlignment.For(Added("Lundi"), bridgePro, null, new(new[] { "BBA-21GF", "21GF" }, false)).Told);
+                Assert.Equal("21GF", Sent("ourSystem", bridgePro, Added("BEN"), new(new[] { "21GF", "GIB-BBO" }, true)));   // and it is told it plays 21GF
+            }
+            finally { TeamArguments.AdvertisedDefault = before; }
         }
 
         /// <summary>The card file published beside Match Control gives Redoublet's nearest cards.</summary>

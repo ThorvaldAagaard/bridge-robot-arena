@@ -78,7 +78,7 @@ namespace Abra.MatchControl
             if (job.EntrantSeat != null) return null;
             if (!posted.Contains(Start))
             {
-                bool onPage = job.OnAir || (job.Stream && !string.IsNullOrEmpty(publishUrl));
+                bool onPage = job.OnAir || job.Beside || (job.Stream && !string.IsNullOrEmpty(publishUrl));
                 return (onPage || job.Requested) && job.State == MatchState.Running && !job.Paused ? Start : null;
             }
             if (job.State != MatchState.Finished || job.Played is not > 0 || utc - job.EndedUtc > ResultMaxAge) return null;
@@ -93,7 +93,7 @@ namespace Abra.MatchControl
             string title = string.IsNullOrWhiteSpace(job.Title) ? $"{home} v {away}" : job.Title.Trim();
             var lines = new List<string>();
             // A requested match the visitor wanted off the live page: no link to a page that shows another match.
-            bool shown = job.Stream || job.OnAir;
+            bool shown = job.Stream || job.OnAir || job.Beside;
             // The match's own address, not the live page's: that shows another match when this one is paused or over.
             string? url = kind == Start && !shown ? null : options.MatchUrl(job.Id);
             if (kind == Start)

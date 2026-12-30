@@ -23,15 +23,19 @@ namespace Abra.MatchControl
             new("BrilliaNN", "BBOBen", Plays: "GIB-BBO"),
             new("MortyAI", "GIB"), new("MortyAINovel", "GIB", Card: "MortyAINovel"), new("Jethro", "GIB", Card: "Jethro"),
             new("Tenace", "GIB", Card: "Tenace"), new("OpenBridge", "GIB"), new("Redoublet", "GIB"), new("BridgeCaptain", "GIB"),
-            new("Sid", "GIB"),
+            new("Sid", "GIB"), new("BridgeCup", "GIB"),
             new("CardBot", "BEN"),
             new("BBAZBridge", "BBA", "bba"),
+            // It names its system 21GF: BBA's 2/1 with changes of its own.
+            new("BridgePro", "BBA"),
             new("RoboBridge", null, "robobridge"),
             // These do not list the systems they read, or only under names of their own.
             new("Pidgin", null, "pidgin"), new("Creole", null, "creole"),
             // It plays Pidgin's system; what it reads is by its own list.
             new("Lundi", "Pidgin"),
             new("BRL", null, "forced"), new("BRL-StrongPass", null, "forced"),
+            // It names its system STARK-BRO: the strong pass of BRL-StrongPass, call for call.
+            new("Stark-AlphaBridge", "BRL-StrongPass", Card: "BRL-StrongPass"),
             new("BBOBen", null, "forced"), new("BridgeBaron", null, "forced", Card: "BridgeBaron"),
         };
 
@@ -41,6 +45,7 @@ namespace Abra.MatchControl
             ["BRLRL"] = "BRL",
             ["BRL"] = "BRL-StrongPass",   // the model named BRL is the one with the strong pass; BRL-RL is the natural one
             ["PidginV4"] = "Pidgin",
+            ["STARKAlphaBridgeG"] = "Stark-AlphaBridge",   // the G is its engine generation
         };
 
         /// <summary>Names an operator may have given it.</summary>

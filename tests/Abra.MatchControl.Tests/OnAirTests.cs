@@ -44,6 +44,59 @@ namespace Abra.MatchControl.Tests
             Assert.Null(MatchRunner.PickOnAir(Array.Empty<MatchJob>()));
         }
 
+        private const string Page = "http://live/";
+
+        private static MatchJob Cup(string id) => new() { Id = id, Home = "CardBot", Away = "Lia", Boards = 60, Tournament = "2026 Brill Cup", Stream = false, Parallel = true, StreamFallback = true, State = MatchState.Running };
+
+        private static MatchJob Request() => new() { Id = "request", Home = "BridgeCup", Away = "Sid", Boards = 60, Stream = true, Requested = true };
+
+        /// <summary>A request accepted while the cup's parallel matches took turns on the page took it from them (2026-12-29).</summary>
+        [Fact]
+        public void A_request_waits_while_a_tournament_match_may_be_on_the_page()
+        {
+            var onAir = Cup("on-air");
+            onAir.OnAir = true;
+            Assert.Equal("on-air", MatchRunner.HeldBy(Request(), new[] { Cup("other"), onAir }, Page)!.Id);
+            Assert.Null(MatchRunner.HeldBy(Request(), Array.Empty<MatchJob>(), Page));
+        }
+
+        [Fact]
+        public void What_does_not_use_the_page_holds_nothing_and_is_not_held()
+        {
+            var paused = Cup("paused"); paused.Paused = true;
+            var offline = Cup("offline"); offline.OffAir = true;
+            var ordinary = Cup("ordinary"); ordinary.Tournament = null;
+            Assert.Null(MatchRunner.HeldBy(Request(), new[] { paused, offline, ordinary }, Page));
+            Assert.Null(MatchRunner.HeldBy(Request(), new[] { Cup("a") }, null));   // no live page
+
+            var beside = Request(); beside.Stream = false; beside.Parallel = true; beside.StreamFallback = true;
+            Assert.Null(MatchRunner.HeldBy(beside, new[] { Cup("a") }, Page));
+            var streamedCup = Request(); streamedCup.Tournament = "2026 Brill Cup";
+            Assert.Null(MatchRunner.HeldBy(streamedCup, new[] { Cup("a") }, Page));
+        }
+
+        [Fact]
+        public void A_tournament_match_goes_on_air_before_a_longer_match_of_its_own()
+        {
+            var cup = Cup("cup"); cup.Live = new LiveScore(0, 0, 50, 60, 0);
+            Assert.Equal("cup", MatchRunner.PickOnAir(new[] { Job("request", 60, 1), cup })!.Id);
+        }
+
+        [Fact]
+        public void A_tournaments_other_matches_stand_beside_the_one_on_the_page()
+        {
+            var ordinary = Cup("ordinary"); ordinary.Tournament = null;
+            var paused = Cup("paused"); paused.Paused = true;
+            var pausedThere = Cup("paused-there"); pausedThere.Paused = pausedThere.Beside = true;
+            var offline = Cup("offline"); offline.OffAir = true;
+            var over = Cup("over"); over.State = MatchState.Finished;
+            var main = Cup("main");
+            var all = new[] { main, Cup("a"), ordinary, paused, pausedThere, offline, over };
+            Assert.Equal(new[] { "a", "paused-there" }, MatchRunner.PickBeside(all, main, Page).Select(j => j.Id));
+            Assert.Empty(MatchRunner.PickBeside(all, null, Page));    // nothing on the page to stand beside
+            Assert.Empty(MatchRunner.PickBeside(all, main, null));
+        }
+
         /// <summary>A streamed match counts as filed only when the live host's list has this run of it.</summary>
         [Theory]
         [InlineData("a", 0, true)]
