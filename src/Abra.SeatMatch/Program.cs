@@ -182,6 +182,7 @@ namespace Abra.SeatMatch
             // the old behaviour: void, named, carry on.
             bool askAboutVoids = !opts.NoReplayPrompt && pause.KeyboardWatched;
             object technicalPauseLock = new();
+            string? technicalPause = null;   // whose robot failed, told to the viewers while the match is held for it
             int replays = 0;
 
             // Each Seat Robot API team's server is told the session (event, partner, opponents) in its GET / and
@@ -235,12 +236,12 @@ namespace Abra.SeatMatch
                     runClock.Stop();
                     // The live page pops up "match paused" for as long as we wait.
                     bool held = pause.IsPaused;
-                    if (held) watch?.SetPaused(true);
+                    if (held) watch?.SetPaused(true, technicalPause);
                     try { await pause.WaitAsync(ct).ConfigureAwait(false); }
                     finally
                     {
                         runClock.Start();
-                        if (held) watch?.SetPaused(false);
+                        if (held) { watch?.SetPaused(false); technicalPause = null; }
                     }
                 },
                 // A failed board pauses the match "for a technical problem" and is played again on resume. The
@@ -254,6 +255,7 @@ namespace Abra.SeatMatch
                     {
                         if (File.Exists(opts.PauseFile!)) return true;
                         string reason = string.Join(' ', error.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)).Trim();
+                        technicalPause = TeamSpec.AtFault(error, opts.Home, opts.Away);
                         File.WriteAllText(opts.PauseFile!, $"Technical problem on board {board.Number}: {reason}\nDelete this file to resume: board {board.Number} is played again.\n");
                         Console.WriteLine($"  PAUSED (technical problem) on board {board.Number}: {reason}");
                         return true;

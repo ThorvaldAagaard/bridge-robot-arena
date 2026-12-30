@@ -177,6 +177,8 @@ namespace SeatApi
             "BridgePro" => "LIA-21GF",
             // Stark-AlphaBridge (2026-12-29) and Muppet bid BRL-StrongPass's strong pass.
             "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
+            // BridgeDuo's own system (1H shows spades, 1S hearts, 1C and 1NT are artificial) is like no card (2026-12-30).
+            "BridgeDuo" => null,
             _ => RoboBridgeCard(robot),
         };
 
@@ -220,7 +222,7 @@ namespace SeatApi
             "BridgeCup" => "GIB-BBO",   // likewise: GIB-BBO is the only card it plays
             "Redoublet" => "GIB-BBO",   // likewise (2026-12-17): its authors' card is GIB-BBO without 22 settings
             "BBAZBridge" => "BBA-ZBridge",
-            "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
+            "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" or "BridgeDuo" => null,
             _ => robot switch
             {
                 "Brill" => "Brill-21GF",                // Brill and BrilliaNN

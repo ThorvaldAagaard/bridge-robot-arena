@@ -146,11 +146,12 @@
     <section id="liveMsgBox" hidden>
       <h2>Live page message</h2>
       <form id="liveMsgForm">
-        <textarea id="liveMsg" rows="2" maxlength="300" style="width:100%" placeholder="e.g. The next round starts on Monday at 20:00."></textarea>
+        <textarea id="liveMsg" rows="2" maxlength="300" style="width:100%" placeholder="e.g. The next round starts on Monday at 20:00. Or, while a match is paused: We are waiting for a robot, and go on at 13:00."></textarea>
         <button type="submit">Set</button> <button type="button" id="liveMsgClear" class="small">Clear</button>
         <span id="liveMsgState" class="note"></span>
       </form>
-      <div class="note">Shown on the live page's finished card and on its idle page, above what streams next. Once nothing is
+      <div class="note">Shown to the viewers while the match is paused, on the finished card and on the idle page. Clear it when it no
+        longer applies. Once nothing is
         running or queued and no tournament is in progress, the page drops the last match's card for the idle page:
         this message, and that requests are welcome.</div>
     </section>
@@ -630,15 +631,22 @@ function controls(j) {
         ? `<button class="act resume" data-act="resume" data-id="${j.id}" title="${j.technical ? `Carry on now: board ${esc(j.technical.board)} is played again` : 'Carry on with the next board'}">▶ Resume</button>`
         : `<button class="act pause" data-act="pause" data-id="${j.id}" title="Finishes the board being played, then waits">⏸ Pause</button>`)
       + ` <button class="act stop" data-act="cancel" data-id="${j.id}" title="Stops the match now">■ Stop</button>`
+      // Off the live page without stopping: the next match waiting for the page starts.
+      + (liveUrl && j.stream && !j.parallel && !j.recorded
+        ? ` <button class="act" data-act="off-air" data-id="${j.id}" title="It plays on beside the others, without being shown, and the next match gets the live page">⇲ Off the live page</button>` : '')
       // The live tables' double dummy, switched while it plays (a streamed match only).
       + (j.stream && !j.parallel
         ? ` <button class="act" data-act="${j.liveDd ? 'dd-off' : 'dd-on'}" data-id="${j.id}" title="Double dummy after each card of the hand to play, on the live page's tables (viewers can hide it)">${j.liveDd ? 'DD on' : 'DD off'}</button>` : '')
       + paceButton(j);
   // Play next: to the front of its lane, ahead of the matches queued before it (shown only when one is).
+  if (j.state === 'Queued' && j.postponed)
+    return `<button class="act resume" data-act="unpostpone" data-id="${j.id}" title="Back in the queue, at the place it had">▶ Back in the queue</button> `
+      + `<button class="act stop" data-act="cancel" data-id="${j.id}">Remove</button>` + paceButton(j);
   if (j.state === 'Queued')
     return startNowButton(j) + (j.ahead > 0
         ? `<button class="act" data-act="play-next" data-id="${j.id}" title="Move it to the front of the queue: it starts before the ${j.ahead} match${j.ahead === 1 ? '' : 'es'} queued ahead of it (still waiting for busy robots)">▲ Play next</button> `
         : '')
+      + `<button class="act pause" data-act="postpone" data-id="${j.id}" title="It stays in the list, and the others go before it, until you put it back in the queue">⏸ Postpone</button> `
       + `<button class="act stop" data-act="cancel" data-id="${j.id}">Remove</button>` + paceButton(j);
   // A match that stopped before its end carries on from its PBN: finished boards are kept, the rest played.
   // Close retires it for good, so a match that should not be carried on cannot be restarted by a stray click.
@@ -711,7 +719,7 @@ async function loadJobs() {
     // A seed ABRA made up (60 characters) is only for who wants it: under the mouse.
     const boards = j.seed && j.seed.length > 40 && !j.pbnName ? `<span title="Seed ${esc(j.seed)}">${j.boards}</span>` : `${j.boards} ${dealsOf(j)}`;
     const actions = controls(j);
-    const state = j.state + (j.technical ? ' (paused: technical problem)' : j.paused ? ' (paused)' : '') + (j.closed ? ' · closed' : '') + (j.archived ? ' · archived' : '') + (j.recorded ? ' · from a file' : '')
+    const state = j.state + (j.technical ? ' (paused: technical problem)' : j.paused ? ' (paused)' : j.postponed ? ' (postponed)' : '') + (j.closed ? ' · closed' : '') + (j.archived ? ' · archived' : '') + (j.recorded ? ' · from a file' : '')
       + (j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · parallel'
          : !j.stream && (j.state === 'Running' || j.state === 'Queued') ? ' · off stream' : '')
       + (j.onAir || j.beside ? ' · on the live page' : j.streamFallback && !j.parallel && (j.state === 'Running' || j.state === 'Queued') ? ' · on air when idle' : '');
@@ -759,6 +767,10 @@ It takes effect at the next decision.`, String(j.pace));
       : 'Stop this match now?\n\nThe board in play is lost; every finished board is already in the PBN, and Continue carries on from there. To halt it between boards instead, use Pause.';
     if (j && j.state === 'Running' && !confirm(msg)) return;
   }
+  if (what === 'off-air') {
+    const j = jobs.find(x => x.id === id);
+    if (j && !confirm(`Take ${j.home} v ${j.away} off the live page?\n\n${j.paused ? 'It stays paused until you press Resume, and then plays on' : 'It plays on'} without being shown, and no board is lost. The next match waiting for the live page starts there. This match cannot come back to the page, but it is in the past matches when it ends.`)) return;
+  }
   if (what === 'start-now') {
     const j = jobs.find(x => x.id === id);
     if (j && !confirm(`Start ${j.home} v ${j.away} now?\n\n${j.waiting}\n\nThis match plays outside opening hours too from now on: it ${j.state === 'Running' ? 'resumes' : 'starts as soon as its lane is free'} and is not paused when a robot closes.`)) return;
@@ -789,7 +801,7 @@ It can no longer be continued. Its files stay downloadable. There is no undo -- 
     await loadJobs();
     return;
   }
-  const path = what === 'continue-quiet' ? 'continue?stream=0' : what === 'dd-on' ? 'dd?on=1' : what === 'dd-off' ? 'dd?on=0' : what;
+  const path = what === 'unpostpone' ? 'postpone?on=0' : what === 'continue-quiet' ? 'continue?stream=0' : what === 'dd-on' ? 'dd?on=1' : what === 'dd-off' ? 'dd?on=0' : what;
   try { await api(`/api/matches/${id}/${path}`, { method: 'POST' }); } catch (e) { alert(e.message); }
   await loadJobs();
 }

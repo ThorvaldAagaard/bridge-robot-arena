@@ -1,0 +1,57 @@
+{
+  "system": "BridgeDuo",
+  "robots": ["BridgeDuo"],
+  "cards": ["BridgeDuo"],
+  "source": "Measured on the robot (version 1.6.2, build profond-nas, 2026-12-30): Brill.RobotProbe --carding twice, once with the opponents named as 2/1, with the same signals both times, and 48 single leads and signals. Its GET / offers no carding of its own. Not yet confirmed by its author.",
+  "leads": {
+    "suit": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "arbitrary",
+      "spotCards": "none",
+      "secondFromNothing": null,
+      "fromDoubleton": "top",
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": null,
+      "fromFiveSmall": "lowest",
+      "fromHxx": null
+    },
+    "notrump": {
+      "fromAK": "ace",
+      "touchingHonours": "top",
+      "length": "fourthBest",
+      "secondFromNothing": null,
+      "fromDoubleton": null,
+      "fromThreeSmall": "lowest",
+      "fromFourSmall": "second",
+      "fromFiveSmall": "asLength",
+      "fromHxx": "lowest"
+    }
+  },
+  "signals": {
+    "onPartnersLead": { "suit": "count", "notrump": "count" },
+    "onDeclarersLead": { "suit": "count", "notrump": "count" },
+    "discards": { "suit": "count", "notrump": "none" },
+    "attitude": "none",
+    "count": "highLowEven",
+    "residualCount": null,
+    "countInTrumps": null,
+    "countWhenDummyWins": true,
+    "discourageForRuff": false,
+    "trumpSignal": null,
+    "evenCountCard": null,
+    "countOnKingQueenLead": true,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": false,
+    "smithEcho": { "suit": false, "notrump": false }
+  },
+  "reads": { "honourLeads": null, "lengthLeads": null, "attitude": null, "count": null },
+  "notes": [
+    "Count, never attitude, on partner's lead (the ace, king and jack asked) and on declarer's: its lowest card from three and from five, the top of two, and the THIRD highest from four (the 5 from 9652, the 4 from 8643). evenCountCard has no value for that, so it stays null. One exception in 21 hands: the 3 from 93 on declarer's king.",
+    "An honour does not change the card: the lowest from K32 and Q72, also with a side singleton or void, so a low card says nothing about liking the suit. attitude is 'none', not null: with null Brill reads the card by its own low-encourages method.",
+    "Length leads against a suit fit no single rule: third from 8642 and 9752, but second highest from J863 and from 9864 the top card or second, the fourth from KT743 in one auction and the king in another. It prefers another suit's sequence or a short suit. Hence length 'arbitrary' and spotCards 'none': left out, Brill would read the spot by its own third-and-fifth leads. The small holdings that did fit (top of a doubleton, lowest from three and from five) are stated for people.",
+    "Against notrump: fourth best from KT743 and 97532, second highest from four small, the lowest from three small (Q52 once the lowest, once another suit).",
+    "Discards against a suit fit count in all four positions asked; against notrump it threw its lowest card from four, so no signal there. Few positions: a hint, not an agreement.",
+    "When it returns partner's suit for a ruff it plays its lowest card whichever entry it holds: no suit preference."
+  ]
+}

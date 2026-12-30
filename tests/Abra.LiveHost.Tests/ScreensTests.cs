@@ -59,6 +59,20 @@ namespace Abra.LiveHost.Tests
         }
 
         [Fact]
+        public async Task A_match_taken_off_the_page_leaves_it_idle_until_the_next()
+        {
+            _host.Publish(Match("one", 1));
+            using var other = await _http.PostAsync(At("publish-idle?left=two"), null);   // not the page's
+            Assert.Equal("live", (await State())["host"]!["mode"]!.ToString());
+            using var left = await _http.PostAsync(At("publish-idle?left=one"), null);
+            _host.Publish(Match("one", 3));                                               // was still on its way
+            Assert.Equal("idle", (await State())["host"]!["mode"]!.ToString());
+            _host.Publish(Match("two", 5));
+            var state = await State();
+            Assert.Equal(("two 5", "live"), (Shown(state), state["host"]!["mode"]!.ToString()));
+        }
+
+        [Fact]
         public async Task Each_viewer_gets_the_match_it_chose_with_its_own_links()
         {
             _host.Publish(Match("one", 1));

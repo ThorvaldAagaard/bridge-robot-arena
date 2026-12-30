@@ -684,6 +684,9 @@ app.MapPost("/api/matches/{id}/move", async (string id, HttpRequest request, Mat
 // A queued match to the front of its lane (queue order only; it still waits for busy or closed engines).
 app.MapPost("/api/matches/{id}/play-next", (string id, MatchRunner runner) =>
     runner.PlayNext(id) is { } why ? Results.Text(why, statusCode: 409) : Results.Ok());
+// A queued match put off until the operator puts it back (on=0): the others go before it.
+app.MapPost("/api/matches/{id}/postpone", (string id, HttpRequest req, MatchRunner runner) =>
+    runner.SetPostponed(id, req.Query["on"] != "0") is { } why ? Results.Text(why, statusCode: 409) : Results.Ok());
 // A match held by engine hours started anyway: it ignores them from now on (MatchRunner.StartNow).
 app.MapPost("/api/matches/{id}/start-now", (string id, MatchRunner runner) =>
     runner.StartNow(id) is { } why ? Results.Text(why, statusCode: 409) : Results.Ok());

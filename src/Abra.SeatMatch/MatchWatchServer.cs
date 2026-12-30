@@ -415,13 +415,15 @@ namespace Abra.SeatMatch
             }
         }
 
-        public void SetPaused(bool paused)
+        /// <param name="technical">Null: paused by hand. Else paused for a technical problem with the robot of this name, "" when it is not known which.</param>
+        public void SetPaused(bool paused, string? technical = null)
         {
             lock (_gate)
             {
                 if (_state.Paused == paused) return;
                 _state.Paused = paused;
                 _state.PausedSince = paused ? Now() : null;
+                _state.PausedTechnical = paused ? technical : null;
                 Publish();
             }
         }
@@ -959,6 +961,8 @@ namespace Abra.SeatMatch
             /// <summary>Held between boards by the pause file; the page shows a "match paused" popup.</summary>
             public bool Paused { get; set; }
             public long? PausedSince { get; set; }
+            /// <summary>Paused for a technical problem with the robot of this name; "" when it is not known which, null when paused by hand.</summary>
+            public string? PausedTechnical { get; set; }
             public decimal CarryHome { get; set; }
             public decimal CarryAway { get; set; }
             public ResultFile? ResultFile { get; set; }

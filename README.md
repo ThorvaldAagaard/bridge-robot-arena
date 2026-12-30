@@ -281,8 +281,17 @@ match may be shown there.
 | *Request a match*, on the live page | Everyone | Nothing is played until you accept the request in Match Control |
 | Match Control, port 8097 | You | Only your own computer can open it, until you change that |
 
-A request you accept for the live page waits in the queue while a tournament's matches use that page, and its line under
+A request you accept for the live page waits while a tournament's matches use that page or wait for it, and its line under
 **Matches** says so. To play it at once, untick **On the live page** when you accept it: it then plays beside them.
+
+**Postpone** puts off a match that has not begun: the others go before it until you press **Back in the queue**. Use it to keep the
+live page free for a tournament match that starts soon.
+
+**Off the live page** lets a match that is playing go on without being shown. No board is lost, and the next match waiting for the live
+page starts there, if its robots are free.
+
+**When a match is paused,** the live page says so. If a robot failed, it names the robot. Write more to the viewers under **Live page
+message**: they see it at once. It is also shown when a match has finished and while nothing is playing, so clear it afterwards.
 
 To open Match Control from other computers, set a password of at least 12 characters in `.env`:
 

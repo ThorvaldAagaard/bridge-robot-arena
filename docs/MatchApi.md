@@ -85,6 +85,12 @@ The answer is a match like any other, with `recorded` true. `warnings` says whic
 others) or `offline` (not here; it leaves the queue for good). The answer says what came of it: `{"change": "Moved"}`, `Withdrawn`,
 `Unchanged` or `TooLate`.
 
+`POST /api/matches/{id}/postpone` puts off a match that has not begun, and `?on=0` puts it back in the queue. Meanwhile it is still
+`Queued`, with `postponed` true. A match that has begun answers 409.
+
+`POST /api/matches/{id}/off-air` takes a match that is playing off the live page. It plays on beside the others, and the next match
+gets the page.
+
 ## Read the result
 
 `GET /api/matches/{id}` gives one match, `GET /api/matches?reference=...` the one with your reference, and `GET /api/matches` all,

@@ -55,6 +55,55 @@ namespace Abra.MatchControl.Tests
         }
 
         [Fact]
+        public void A_queued_match_is_postponed_and_put_back_at_its_place()
+        {
+            var first = Queue(parallel: false);
+            var second = Queue(parallel: false);
+            Assert.Null(_runner.SetPostponed(first.Id, true));
+            var put = _runner.Snapshot().ToDictionary(j => j.Id);
+            Assert.True(put[first.Id].Postponed);
+            Assert.StartsWith("Postponed", put[first.Id].Waiting);
+            Assert.Equal(MatchState.Queued, put[first.Id].State);
+            Assert.Equal(0, put[second.Id].Ahead);
+
+            Assert.Null(_runner.SetPostponed(first.Id, false));
+            put = _runner.Snapshot().ToDictionary(j => j.Id);
+            Assert.False(put[first.Id].Postponed);
+            Assert.Null(put[first.Id].Waiting);
+            Assert.Equal(1, put[second.Id].Ahead);
+        }
+
+        [Fact]
+        public void Only_a_match_that_waits_can_be_postponed()
+        {
+            var starting = Queue(parallel: false);
+            _runner.MarkPickedUp(starting.Id);
+            Assert.NotNull(_runner.SetPostponed(starting.Id, true));
+            var removed = Queue(parallel: false);
+            Assert.Null(_runner.SetPostponed(removed.Id, true));
+            Assert.True(_runner.Cancel(removed.Id));
+            Assert.False(_runner.Find(removed.Id)!.Postponed);
+            Assert.NotNull(_runner.SetPostponed(removed.Id, true));
+            Assert.NotNull(_runner.SetPostponed("nosuch", true));
+        }
+
+        /// <summary>A match that holds the live page lets go of it without being stopped (2026-12-30).</summary>
+        [Fact]
+        public void A_playing_streamed_match_leaves_the_live_page_and_plays_on()
+        {
+            var job = new MatchJob { Id = "a", Home = "Lia", Away = "BBA", Boards = 4, Stream = true, StreamFallback = true, State = MatchState.Running };
+            Assert.True(job.Watchable);
+            Assert.True(MatchRunner.LeaveLane(job));
+            Assert.Equal(MatchState.Running, job.State);
+            Assert.False(job.Stream);
+            Assert.True(job.Parallel);
+            Assert.False(job.Watchable);
+            Assert.False(MatchRunner.LeaveLane(job));
+            Assert.False(MatchRunner.LeaveLane(new MatchJob { Stream = true, State = MatchState.Queued }));
+            Assert.False(MatchRunner.OnAirCapable(job, "http://live/"));   // and it does not come back
+        }
+
+        [Fact]
         public void The_same_mode_changes_nothing()
         {
             var job = Queue(parallel: true);

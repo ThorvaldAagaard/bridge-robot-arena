@@ -715,7 +715,8 @@ namespace Abra.LiveHost
                 if (request.HttpMethod == "POST" && path.TrimEnd('/') == "/publish-idle")
                 {
                     if (!MayPublish(request)) { response.StatusCode = 403; response.Close(); return; }
-                    GoIdle();
+                    // ?left=<id>: that match plays on off the page (LiveHost.Screens.cs).
+                    if (request.QueryString["left"] is { Length: > 0 } leaves) Leave(leaves); else GoIdle();
                     response.StatusCode = 204;
                     response.Close();
                     return;

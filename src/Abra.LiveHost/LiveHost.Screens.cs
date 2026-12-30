@@ -121,11 +121,28 @@ namespace Abra.LiveHost
         }
 
         /// <summary>
+        /// The page's own match was taken off it and plays on elsewhere: the page is idle until the next match, and a state still
+        /// on its way does not bring this one back. Nothing when the page has another match already, or this one is over.
+        /// </summary>
+        public void Leave(string id)
+        {
+            lock (_gate)
+            {
+                if (id != _main.Id || _main.Table == null || IsFinished(_main.Table)) return;
+                _left[id] = DateTime.UtcNow;
+                NoteUnfinished(_main);
+                SetMode(LiveMode.Idle);
+                Save();
+            }
+        }
+
+        /// <summary>
         /// A state of a match that is shown beside the page's own. False: it is not one of those, and is the page's. Under the gate.
         /// </summary>
         private bool TakeBeside(string id, string body, JsonObject state)
         {
-            if (id.Length == 0 || id == _main.Id) return false;
+            if (id.Length == 0) return false;
+            if (id == _main.Id) return _left.TryGetValue(id, out var gone) && DateTime.UtcNow - gone < LateStates;   // Leave
             var screen = _beside.FirstOrDefault(s => s.Id == id);
             if (screen == null)
             {

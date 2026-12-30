@@ -111,6 +111,25 @@ namespace Abra.SeatMatch.Tests
             Assert.Equal((PbnPlayer.S, "SA", 0.2), (r.Cards[4].Seat, r.Cards[4].Card.ToString(), r.Cards[4].Seconds));
         }
 
+        /// <summary>The viewers of a match held for a robot are told which, and never its address (2026-12-30).</summary>
+        [Fact]
+        public void A_technical_pause_names_the_robot_and_not_its_address()
+        {
+            TeamSpec Team(string name, string url) => new() { Name = name, Kind = SeatRobotKind.SeatApi, BaseUrl = url };
+            var sid = Team("Sid", "http://one:80/seat/");
+            var lundi = Team("Lundi", "http://two") with { PlayBaseUrl = "http://cards" };
+            Assert.Equal("Sid", TeamSpec.AtFault("HTTP 502 from http://one:80/seat/bid", sid, lundi));
+            Assert.Equal("Lundi", TeamSpec.AtFault("HTTP 502 from http://cards/play", sid, lundi));
+            Assert.Equal("", TeamSpec.AtFault("no answer", sid, lundi));
+            Assert.Equal("", TeamSpec.AtFault("http://one:80/seat/bid", sid, sid with { Name = "Sid 2" }));
+
+            using var watch = new MatchWatchServer(null, null, "Sid", "Lundi", 1, true);
+            watch.SetPaused(true, "Sid");
+            Assert.Contains("\"pausedTechnical\":\"Sid\"", watch.Snapshot);
+            watch.SetPaused(false);
+            Assert.DoesNotContain("\"pausedTechnical\":\"", watch.Snapshot);
+        }
+
         [Fact]
         public async Task Shows_the_match_in_its_own_time_and_writes_it_again()
         {

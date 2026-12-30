@@ -807,6 +807,8 @@ internal static class SharedNames
         // Blue Chip Bridge in Match Control (2026-12-07). No launcher has a card for it yet (it plays Acol there), so a
         // pair reads it as an unknown opponent -- but it is told whom it meets, not left on the previous match's card.
         "BlueChip",
+        // It plays a system of its own, which no launcher has a card for (2026-12-30): read as an unknown opponent too.
+        "BridgeDuo",
     };
 
     /// <summary>

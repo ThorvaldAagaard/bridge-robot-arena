@@ -148,6 +148,25 @@ namespace Abra.MatchControl.Tests
             Assert.NotEqual("BEN-21GF", Sent("ourSystem", robot, Added("BEN"), new(new[] { "BEN-21GF", "GIB-BBO", "BRL-StrongPass" }, false)) ?? "");
         }
 
+        /// <summary>
+        /// BridgeDuo's own system is like no other card: only a robot that lists it is told it. RoboBridge read it as BEN. Entered on
+        /// GIB-BBO, which it also plays, it is read as that.
+        /// </summary>
+        [Fact]
+        public void BridgeDuo_is_read_as_no_other_robots_card()
+        {
+            var robot = new AddedRobot("BridgeDuo", "BridgeDuo", "http://h:1", Says: "Bridge Duo").ToEngine();
+            Assert.Equal("BridgeDuo", robot.KnownAs);
+            var lists = new[] { "BEN-21GF", "GIB-BBO", "SAYC", "21GF" };
+            Assert.Null(Sent("theirSystem", Added("RoboBridge"), robot, new(lists, true)));
+            Assert.Null(SeatApi.OpponentCards.RoboBridgeCard("BridgeDuo", "BridgeDuo"));
+            Assert.Null(SeatApi.OpponentCards.BenReadName("BridgeDuo", "BridgeDuo"));
+            Assert.Null(CardAlignment.For(Added("BEN"), robot, null, new(lists, false)).Told);
+            Assert.Null(CardAlignment.For(Added("Brill"), robot, null, new(lists, false)).Told);
+            Assert.Equal("BridgeDuo", CardAlignment.For(Added("Other"), robot, null, new(new[] { "GIB-BBO", "BridgeDuo" }, false)).Told);
+            Assert.Equal("GIB-BBO", CardAlignment.For(Added("Brill"), robot, "GIB-BBO", new(lists, false)).Told);
+        }
+
         /// <summary>Bridge Pro plays 21GF. BEN, which does not list that name, was told nothing, and RoboBridge read it as BEN.</summary>
         [Theory]
         [InlineData("RoboBridge", true, "LIA-21GF", "LIA-21GF", "BEN-21GF", "BBA-ZBridge")]

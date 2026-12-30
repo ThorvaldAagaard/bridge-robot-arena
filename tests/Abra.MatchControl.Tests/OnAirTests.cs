@@ -60,6 +60,18 @@ namespace Abra.MatchControl.Tests
             Assert.Null(MatchRunner.HeldBy(Request(), Array.Empty<MatchJob>(), Page));
         }
 
+        /// <summary>A request queued before the cup's final would have started first, and the final waited 64 boards (2026-12-30).</summary>
+        [Fact]
+        public void A_request_waits_for_a_tournament_match_queued_after_it()
+        {
+            var final = Cup("final"); final.State = MatchState.Queued; final.Stream = true; final.Parallel = final.StreamFallback = false;
+            Assert.Equal("final", MatchRunner.HeldBy(Request(), new[] { final }, Page)!.Id);
+            var beside = Cup("beside"); beside.State = MatchState.Queued;
+            Assert.Equal("beside", MatchRunner.HeldBy(Request(), new[] { beside }, Page)!.Id);
+            final.Postponed = true;
+            Assert.Null(MatchRunner.HeldBy(Request(), new[] { final }, Page));
+        }
+
         [Fact]
         public void What_does_not_use_the_page_holds_nothing_and_is_not_held()
         {

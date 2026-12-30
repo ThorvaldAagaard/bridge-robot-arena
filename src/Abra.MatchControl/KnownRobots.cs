@@ -38,6 +38,8 @@ namespace Abra.MatchControl
             new("Stark-AlphaBridge", "BRL-StrongPass", Card: "BRL-StrongPass"),
             // BEN with BRL's strong pass bidding and CardBot's card play. What it reads is by its own list.
             new("Muppet", "BRL-StrongPass", Card: "BRL-StrongPass"),
+            // A system of its own: 1H shows spades, 1S hearts, 1C and 1NT are artificial. No other robot's card comes near it.
+            new("BridgeDuo"),
             new("BBOBen", null, "forced"), new("BridgeBaron", null, "forced", Card: "BridgeBaron"),
         };
 

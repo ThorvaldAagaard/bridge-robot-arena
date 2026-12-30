@@ -97,6 +97,8 @@ namespace Abra.MatchControl
         /// closed ("closed" included) or outside its hours, and is never held or paused for them.
         /// </summary>
         public bool IgnoreHours { get; set; }
+        /// <summary>Put off by the operator while it waits in the queue: it starts only when they put it back (<see cref="MatchRunner.SetPostponed"/>).</summary>
+        public bool Postponed { get; set; }
         /// <summary>
         /// Started with "Use backup servers" (One match form): plays each engine at its <see cref="EngineDef.BackupUrl"/>
         /// when it has one -- BBAZBridge on zbridge.club instead of our container.
@@ -652,7 +654,7 @@ namespace Abra.MatchControl
                 var copies = _jobs.Select(Clone).ToList();
                 for (int i = 0; i < _jobs.Count; i++)
                     if (_jobs[i].State == MatchState.Queued)
-                        copies[i].Ahead = _jobs.Take(i).Count(j => j.State == MatchState.Queued && SameLane(j, _jobs[i]));
+                        copies[i].Ahead = _jobs.Take(i).Count(j => j.State == MatchState.Queued && !j.Postponed && SameLane(j, _jobs[i]));
                 return copies;
             }
         }
@@ -672,8 +674,9 @@ namespace Abra.MatchControl
                 var job = _jobs.FirstOrDefault(j => j.Id == id);
                 if (job == null) return "No such match.";
                 if (job.State != MatchState.Queued) return $"A {job.State.ToString().ToLowerInvariant()} match is not in the queue.";
+                job.Postponed = false;
                 int front = _jobs.FindIndex(j => j.State == MatchState.Queued && SameLane(j, job));
-                if (_jobs[front] == job) return null;   // already next
+                if (_jobs[front] == job) { Save(); _wake.Release(); return null; }   // already next
                 _jobs.Remove(job);
                 _jobs.Insert(front, job);
                 Save();
@@ -681,6 +684,28 @@ namespace Abra.MatchControl
             _wake.Release();
             return null;
         }
+
+        /// <summary>
+        /// Puts a queued match off, or back in the queue: a postponed one is passed over, keeps its place, and holds no
+        /// other. Returns null when done, else why not.
+        /// </summary>
+        public string? SetPostponed(string id, bool postponed)
+        {
+            lock (_gate)
+            {
+                var job = _jobs.FirstOrDefault(j => j.Id == id);
+                if (job == null) return "No such match.";
+                if (job.State != MatchState.Queued || _pickedUp.Contains(id)) return "Only a match that waits in the queue can be postponed. Pause one that is playing.";
+                if (job.Postponed == postponed) return null;
+                job.Postponed = postponed;
+                job.Waiting = postponed ? PostponedText : null;
+                _log.LogInformation("Match {Id} ({Title}) {What} by the operator.", job.Id, job.Title, postponed ? "postponed" : "put back in the queue");
+                Save();
+            }
+            _wake.Release();
+            return null;
+        }
+        private const string PostponedText = "Postponed: it starts only when you put it back in the queue";
 
         /// <summary>
         /// "Start now" on a match held by engine hours: sets <see cref="MatchJob.IgnoreHours"/> on it, so a queued
@@ -938,6 +963,8 @@ namespace Abra.MatchControl
                 if (job.State == MatchState.Queued)
                 {
                     job.State = MatchState.Cancelled;
+                    job.Postponed = false;
+                    job.Waiting = null;
                     job.EndedUtc = DateTime.UtcNow;
                     Save();
                     return true;
@@ -1468,7 +1495,7 @@ namespace Abra.MatchControl
 
         /// <summary>Why a queued match cannot start now: an engine outside its hours, or down; null when it can.</summary>
         private string? Blocked(MatchJob job, IReadOnlyList<EngineDef> engines, DateTime utc)
-            => ClosedEngines(job, engines, utc) ?? DownEngines(job, _health.Problem);
+            => job.Postponed ? PostponedText : ClosedEngines(job, engines, utc) ?? DownEngines(job, _health.Problem);
 
         /// <summary>
         /// Checks the servers of the engines that queued matches wait for -- not those of a match now playing,
@@ -1480,7 +1507,7 @@ namespace Abra.MatchControl
             HashSet<string> wanted, busy;
             lock (_gate)
             {
-                wanted = new(_jobs.Where(j => j.State == MatchState.Queued).SelectMany(j => j.Robots), StringComparer.OrdinalIgnoreCase);
+                wanted = new(_jobs.Where(j => j.State == MatchState.Queued && !j.Postponed).SelectMany(j => j.Robots), StringComparer.OrdinalIgnoreCase);
                 busy = new(playing.SelectMany(j => j.Robots), StringComparer.OrdinalIgnoreCase);
             }
             var due = engines.Where(e => wanted.Contains(e.Name) && !busy.Contains(e.Name)).ToList();
@@ -1507,9 +1534,14 @@ namespace Abra.MatchControl
             lock (_gate)
             {
                 bool changed = false;
-                var playing = _jobs.Where(j => j.State == MatchState.Running).ToList();
+                var first = _jobs.Where(j => j.State == MatchState.Running).Concat(TournamentWaiting(engines, utc)).ToList();
                 foreach (var job in _jobs.Where(j => j.State is MatchState.Queued or MatchState.Running))
                 {
+                    if (job.State == MatchState.Queued && job.Postponed)
+                    {
+                        if (job.Waiting != PostponedText) { job.Waiting = PostponedText; changed = true; }
+                        continue;
+                    }
                     // Paused for a technical problem: its row keeps saying so; ResumeTechnicalAsync decides.
                     if (job.State == MatchState.Running && job.Technical != null) continue;
                     string? closed = ClosedEngines(job, engines, utc);
@@ -1519,8 +1551,8 @@ namespace Abra.MatchControl
                         if (closed != null && !job.Paused) toPause.Add(job);
                         else if (closed == null && job.HoursPaused) toResume.Add(job);
                     }
-                    var holder = job.State == MatchState.Queued ? HeldBy(job, playing) : null;
-                    string? held = holder == null ? null : $"Waiting for the live page: the tournament match {holder.Home} v {holder.Away} is playing";
+                    var holder = job.State == MatchState.Queued ? HeldBy(job, first) : null;
+                    string? held = holder == null ? null : $"Waiting for the live page: the tournament match {holder.Home} v {holder.Away} {(holder.State == MatchState.Queued ? "comes first" : "is playing")}";
                     string? waiting = closed == null ? (down == null ? held : $"Waiting: {down}")
                         : job.State == MatchState.Queued ? $"Waiting: {closed}"
                         : job.Paused && !job.HoursPaused && !toPause.Contains(job) ? null      // the operator's pause; theirs to resume
@@ -1561,32 +1593,59 @@ namespace Abra.MatchControl
         /// <summary>
         /// The tournament match that keeps the live page from <paramref name="job"/>, a queued streamed match of its own; null
         /// when it may start. A tournament's parallel matches take turns on the page while the streamed lane is idle, and a
-        /// request accepted then took it from them (2026 Brill Cup, 2026-12-29). A tournament's own streamed match is never
-        /// held, and a match that is paused or plays the rest offline holds nothing. <paramref name="active"/>: the matches
-        /// playing or starting.
+        /// request accepted then took it from them (2026 Brill Cup, 2026-12-29). Nor may one queued earlier start before a
+        /// tournament match that waits for the page (its final, 2026-12-30). A tournament's own streamed match is never
+        /// held, and a match that is paused or plays the rest offline holds nothing. <paramref name="first"/>: the matches
+        /// playing or starting, and <see cref="TournamentWaiting"/>.
         /// </summary>
-        internal static MatchJob? HeldBy(MatchJob job, IEnumerable<MatchJob> active, string? publishUrl)
-            => !job.Stream || job.Parallel || OfTournament(job) ? null
-             : active.Where(j => OfTournament(j) && !j.Paused && OnAirCapable(j, publishUrl)).OrderByDescending(j => j.OnAir).FirstOrDefault();
+        internal static MatchJob? HeldBy(MatchJob job, IEnumerable<MatchJob> first, string? publishUrl)
+            => !job.Stream || job.Parallel || OfTournament(job) || string.IsNullOrEmpty(publishUrl) ? null
+             : first.Where(j => OfTournament(j) && !j.Paused && !j.Postponed && (OnAirCapable(j, publishUrl) || j.Stream && !j.Parallel && !j.OffAir))
+                    .OrderByDescending(j => j.OnAir).ThenBy(j => j.State == MatchState.Queued).FirstOrDefault();
 
-        private MatchJob? HeldBy(MatchJob job, IEnumerable<MatchJob> active) => HeldBy(job, active, _options.PublishUrl);
+        private MatchJob? HeldBy(MatchJob job, IEnumerable<MatchJob> first) => HeldBy(job, first, _options.PublishUrl);
+
+        /// <summary>The tournament matches in the queue that could start: not postponed, and their robots open and answering. Under the gate.</summary>
+        private IEnumerable<MatchJob> TournamentWaiting(IReadOnlyList<EngineDef> engines, DateTime utc)
+            => _jobs.Where(j => j.State == MatchState.Queued && OfTournament(j) && Blocked(j, engines, utc) == null);
 
         /// <summary>
         /// Takes a match off the live page for good: it plays the rest offline, and the next pass of
-        /// <see cref="PutOnAir"/> puts another running match there. False when there is no such job.
+        /// <see cref="PutOnAir"/> puts another running match there. A streamed match goes on beside the others without being
+        /// stopped, and the next streamed one starts. False when there is no such job, or it has no lane to leave: a
+        /// recording, which is only there to be shown.
         /// </summary>
         public bool TakeOffAir(string id)
         {
             MatchJob? job;
+            bool hadPage;
             lock (_gate)
             {
                 job = _jobs.FirstOrDefault(j => j.Id == id);
-                if (job == null) return false;
+                if (job == null || job.Recorded) return false;
+                bool streamed = OnStream(job) && LeaveLane(job);
+                hadPage = streamed || job.OnAir;
                 job.OffAir = true;
+                if (streamed) WriteOnAirFile(job, false);
                 Save();
             }
             LeavePage(job);
+            // Else the page went on showing where it was. The next match, if one waits, takes the page from there.
+            if (hadPage) _ = PostLiveHostAsync("publish-idle?left=" + job.Id, null, CancellationToken.None);
+            _wake.Release();
             _log.LogInformation("Match {Id} ({Title}) plays the rest offline.", job.Id, job.Title);
+            return true;
+        }
+
+        /// <summary>
+        /// A playing streamed match moves to the parallel pool: it counts against the pool's limits from now on, and the lane
+        /// loop lets go of its lane. False when it is not one.
+        /// </summary>
+        internal static bool LeaveLane(MatchJob job)
+        {
+            if (job.State != MatchState.Running || !job.Stream || job.Parallel) return false;
+            job.Stream = false;
+            job.Parallel = job.OffAir = job.WasOnAir = true;
             return true;
         }
 
@@ -1675,6 +1734,8 @@ namespace Abra.MatchControl
             while (!stoppingToken.IsCancellationRequested)
             {
                 foreach (var done in active.Keys.Where(t => t.IsCompleted).ToList()) active.Remove(done);
+                // Taken off the live page while it plays (TakeOffAir): it plays on, and its lane is free for the next.
+                if (lanes[0] is { } leaving && active.TryGetValue(leaving, out var left) && !OnStream(left)) lanes[0] = null;
                 List<EngineDef> engines;
                 try { engines = EngineCatalog.Load(_options.DataDir); }
                 catch (InvalidOperationException) { engines = new(); }   // RunAsync reports the broken file on the job
@@ -1689,6 +1750,7 @@ namespace Abra.MatchControl
                 lock (_gate)
                 {
                     var busy = active.Values.ToList();
+                    var first = busy.Concat(TournamentWaiting(engines, now)).ToList();
                     for (int lane = 0; lane < lanes.Length; lane++)
                     {
                         if (lanes[lane] is { IsCompleted: false }) continue;
@@ -1700,7 +1762,7 @@ namespace Abra.MatchControl
                         // request at 13:00 must not hold the live page until 06:00 (engines.json "hours").
                         var next = _jobs.FirstOrDefault(j => j.State == MatchState.Queued && !j.Parallel && OnStream(j) == streamed
                                                             && Blocked(j, engines, now) == null
-                                                            && (!streamed || HeldBy(j, busy) == null));
+                                                            && (!streamed || HeldBy(j, first) == null));
                         if (next != null && EnginesFree(next, busy, engines))
                         {
                             starts.Add((lane, next));
@@ -2028,7 +2090,10 @@ namespace Abra.MatchControl
                 string title = job.EventId != null ? $"{job.Title} - match {job.MatchNo} of {ofMatches}" : job.Title;
                 // The job id as the live host's match id, as FilePastAsync files an unstreamed match: the past match is
                 // then /past/<job id>/, which the request list links to.
-                args.AddRange(new[] { "--publish", _options.PublishUrl, "--watch-title", title, "--watch-board-from", "1", "--match-id", job.Id });
+                // The on-air file is there from the start; TakeOffAir deletes it, and the match plays on off the page.
+                args.AddRange(new[] { "--publish", _options.PublishUrl, "--watch-title", title, "--watch-board-from", "1", "--match-id", job.Id,
+                                      "--on-air-file", OnAirFileOf(job) });
+                WriteOnAirFile(job, true);
                 if (job.Pace > 0) args.AddRange(new[] { "--watch-pace", job.Pace.ToString() });
                 // The Pace box on a running match writes this file; SeatMatch re-reads it (SetPace). Written here
                 // first, so a stale file from an earlier run of this folder cannot override the job's pace.
@@ -2215,6 +2280,7 @@ namespace Abra.MatchControl
                 Save();
             }
             try { File.Delete(Path.Combine(dir, "pause")); } catch (IOException) { }
+            if (OnStream(job)) WriteOnAirFile(job, false);   // LeavePage does it for the others
             process.Dispose();
             _log.LogInformation("Match {Id} ended: {State}, exit {Exit}", job.Id, job.State, job.ExitCode);
 
@@ -2243,7 +2309,7 @@ namespace Abra.MatchControl
                 lock (_gate)
                 {
                     var evt = _events.FirstOrDefault(e => e.Id == job.EventId);
-                    bool more = !job.Parallel && _jobs.FirstOrDefault(j => j.State == MatchState.Queued && !j.Parallel && OnStream(j) == OnStream(job))?.EventId == job.EventId;
+                    bool more = !job.Parallel && _jobs.FirstOrDefault(j => j.State == MatchState.Queued && !j.Postponed && !j.Parallel && OnStream(j) == OnStream(job))?.EventId == job.EventId;
                     pause = evt != null && more ? evt.BreakSeconds : 0;
                 }
                 if (pause > 0) await Task.Delay(TimeSpan.FromSeconds(pause), stoppingToken).ConfigureAwait(false);

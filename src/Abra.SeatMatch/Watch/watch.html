@@ -268,14 +268,17 @@
      line, so nobody takes a quiet table for a stalled stream. Closable; the next pause shows it again. */
   #pausePop { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 50;
               background: rgba(0,0,0,.86); border: 2px solid var(--act); border-radius: 14px;
-              padding: 18px 28px 16px; text-align: center; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+              padding: 18px 28px 16px; text-align: center; width: max-content; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
   #pausePop[hidden] { display: none; }
   #pausePop .t { font-size: 26px; font-weight: 800; color: var(--act); letter-spacing: .04em; }
   #pausePop .d { font-size: 15px; color: var(--muted); margin-top: 6px; }
+  #pausePop .m { font-size: 19px; color: var(--ink); margin: 10px auto 4px; max-width: 640px; white-space: pre-line; overflow-wrap: anywhere; }
+  #pausePop .m:empty { display: none; }
   #pausePop button { position: absolute; top: 4px; right: 8px; background: none; border: 0; color: var(--muted);
                      font-size: 20px; cursor: pointer; line-height: 1; }
   body.mobile #pausePop { padding: 12px 16px; }
   body.mobile #pausePop .t { font-size: 18px; }
+  body.mobile #pausePop .m { font-size: 15px; }
 
   /* A FIXED height: the auction growing a row must not shrink the table above it, or every hand
      and the trick jump on each new round of bidding. Seven rows show; a longer auction keeps
@@ -661,6 +664,7 @@
 <div id="pausePop" role="status" aria-live="polite" hidden>
   <button type="button" id="pauseClose" aria-label="Close">&times;</button>
   <div class="t">MATCH PAUSED</div>
+  <div class="m" id="pauseMessage"></div>
   <div class="d" id="pauseText"></div>
 </div>
 <div id="app">
@@ -2070,18 +2074,23 @@ document.getElementById("matchTabs").addEventListener("click", e => {
 });
 
 // The match is held between boards: pop up until it carries on (or the viewer closes it -- the
-// next pause, a new pausedSince, shows it again).
+// next pause, a new pausedSince, or a new message from the organiser shows it again).
 let pauseClosedFor = null;
+const pauseKey = s => s.pausedSince + "|" + messageText(s);
 function renderPause(s, mode) {
   const on = !!s.paused && mode === "live" && !s.finished;
   const pop = document.getElementById("pausePop");
-  pop.hidden = !on || pauseClosedFor === s.pausedSince;
-  if (on) document.getElementById("pauseText").textContent =
-    `The match is paused after board ${s.boardsDone + (s.carriedBoards || 0)} and will continue shortly.`
+  pop.hidden = !on || pauseClosedFor === pauseKey(s);
+  if (!on) return;
+  document.getElementById("pauseMessage").textContent = messageText(s);
+  const after = s.boardsDone + (s.carriedBoards || 0);
+  document.getElementById("pauseText").textContent =
+    (s.pausedTechnical == null ? `The match is paused after board ${after} and will continue shortly.`
+      : `The match is paused after board ${after}: a technical problem${s.pausedTechnical ? ` with ${s.pausedTechnical}` : ""}. It goes on when that is solved, and no result is lost.`)
     + (s.pausedSince ? ` Paused since ${whenText(s.pausedSince)}.` : "");
 }
 document.getElementById("pauseClose").addEventListener("click", () => {
-  pauseClosedFor = state && state.pausedSince;
+  pauseClosedFor = state && pauseKey(state);
   document.getElementById("pausePop").hidden = true;
 });
 

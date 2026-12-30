@@ -113,6 +113,17 @@ namespace Abra.SeatMatch
         /// <summary>The second seat's card server (<c>--home-play first,second</c>).</summary>
         public string? PartnerPlayBaseUrl { get; init; }
 
+        /// <summary>
+        /// The team whose server <paramref name="error"/> names, for the viewers of a match paused by it: its name and never the
+        /// address. "" when it names none, or both.
+        /// </summary>
+        internal static string AtFault(string error, params TeamSpec[] teams)
+        {
+            var named = teams.Where(t => new[] { t.BaseUrl, t.ClosedBaseUrl, t.PartnerBaseUrl, t.ClosedPartnerBaseUrl, t.PlayBaseUrl, t.PartnerPlayBaseUrl }
+                .Any(u => !string.IsNullOrWhiteSpace(u) && error.Contains(u.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase))).ToList();
+            return named.Count == 1 ? named[0].Name : "";
+        }
+
         /// <summary>The server this team's FIRST seat (North or East) uses in <paramref name="room"/>.</summary>
         public string BaseUrlFor(string room)
             => room == MatchRunner.ClosedRoom && !string.IsNullOrWhiteSpace(ClosedBaseUrl)
