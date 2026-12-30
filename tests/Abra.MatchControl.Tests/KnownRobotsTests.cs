@@ -131,6 +131,23 @@ namespace Abra.MatchControl.Tests
                 Assert.Equal("BRL-StrongPass", Sent("theirSystem", Added(reader), robot, new(new[] { "GIB-BBO", "BRL-StrongPass" }, false)));
         }
 
+        /// <summary>Muppet is BEN's server with BRL's strong pass: known by its own name, told as a strong pass, and never asked to play BEN's system.</summary>
+        [Fact]
+        public void Muppet_is_read_as_the_strong_pass_it_plays()
+        {
+            var robot = Added("My muppet", "Muppet", "http://h:8085");
+            Assert.Equal("Muppet", robot.KnownAs);
+            Assert.Equal("BRL-StrongPass", CardAlignment.For(Added("Brill"), robot, null, new(new[] { "Brill-21GF", "BRL-StrongPass" }, false)).Told);
+            Assert.Null(Sent("theirSystem", Added("RoboBridge"), robot, new(new[] { "BEN-21GF", "GIB-BBO", "SAYC" }, true)));
+            Assert.Null(SeatApi.OpponentCards.BenReadName("Muppet", "BRL-StrongPass"));
+            Assert.Equal("brl_fsp", Sent("theirSystem", Added("Creole"), robot, new(null, false)));
+            // Its server is BEN's and lists BEN's systems first, but the strong pass is its default.
+            var cards = new EngineCards();
+            cards.Learn(robot, EngineCards.ReadAnswer("{\"playsSystems\":[\"BEN-21GF\",\"GIB-BBO\",\"BRL-StrongPass\"],\"defaults\":{\"ourSystem\":\"BRL-StrongPass\"}}")!);
+            Assert.Equal("BRL-StrongPass", cards.For(robot).Default);
+            Assert.NotEqual("BEN-21GF", Sent("ourSystem", robot, Added("BEN"), new(new[] { "BEN-21GF", "GIB-BBO", "BRL-StrongPass" }, false)) ?? "");
+        }
+
         /// <summary>Bridge Pro plays 21GF. BEN, which does not list that name, was told nothing, and RoboBridge read it as BEN.</summary>
         [Theory]
         [InlineData("RoboBridge", true, "LIA-21GF", "LIA-21GF", "BEN-21GF", "BBA-ZBridge")]

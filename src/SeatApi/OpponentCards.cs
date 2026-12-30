@@ -114,7 +114,7 @@ namespace SeatApi
             "Lia" => "ep_lia-21gf",
             "WBridge5" => "wb5",
             "BRL" => "SAYC",   // BRL-RL: a plain natural 5-card-major system, not WBridge5's (2026-12-06 probe)
-            "BRL-StrongPass" or "Stark-AlphaBridge" => "brl_fsp",   // the model both bid with, by its own name (2026-12-29)
+            "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => "brl_fsp",   // the model they bid with, by its own name (2026-12-29)
             "Pidgin" => "VieNNa",
             "PowerShark" => "ep_shark-sayc",
             "MicroBridge" => "SAYC",
@@ -175,8 +175,8 @@ namespace SeatApi
             // Bridge Pro plays 21GF, which RoboBridge does not list. Of the cards it lists, Lia's is the nearest to Bridge Pro's own
             // (40 of 210 settings differ; BBA-ZBridge 44, BEN-21GF 47): 1NT semi-forcing, Bergen, Multi-Landy, RKC 1430 (2026-12-27).
             "BridgePro" => "LIA-21GF",
-            // Stark-AlphaBridge (2026-12-29) bids with the same strong-pass model as BRL-StrongPass.
-            "BRL-StrongPass" or "Stark-AlphaBridge" => null,
+            // Stark-AlphaBridge (2026-12-29) and Muppet bid BRL-StrongPass's strong pass.
+            "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
             _ => RoboBridgeCard(robot),
         };
 
@@ -220,7 +220,7 @@ namespace SeatApi
             "BridgeCup" => "GIB-BBO",   // likewise: GIB-BBO is the only card it plays
             "Redoublet" => "GIB-BBO",   // likewise (2026-12-17): its authors' card is GIB-BBO without 22 settings
             "BBAZBridge" => "BBA-ZBridge",
-            "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" => null,
+            "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
             _ => robot switch
             {
                 "Brill" => "Brill-21GF",                // Brill and BrilliaNN

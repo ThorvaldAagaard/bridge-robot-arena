@@ -80,6 +80,15 @@ docker run -d --restart unless-stopped --name ben -p 8085:8085 ghcr.io/lorserker
 **BENCB** is BEN with another card player, CardBot, from the same container. Add it to ABRA as a second robot, with the address
 `http://localhost:8085?playEngine=BENCB`.
 
+**Muppet** is BEN with the strong pass bidding of [BRL](https://github.com/harukaki/brl) and CardBot's card play: a pass can be a strong
+hand, and 1C is weak. It needs BEN 0.9.0.11 or later and a container of its own, which takes as much memory as BEN's:
+
+```
+docker run -d --restart unless-stopped --name muppet -p 8086:8085 ghcr.io/lorserker/ben-play:latest python3 gameapi.py --config config/Muppet.conf --host 0.0.0.0 --allowed-hosts "*"
+```
+
+Its address in ABRA is `http://localhost:8086`. It does not explain its calls.
+
 ## Rusty
 
 An [open-source robot](https://github.com/bridge-craftwork/rusty-bidding-bot) that bids by written rules. The same container has CardBot,

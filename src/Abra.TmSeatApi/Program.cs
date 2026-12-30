@@ -821,6 +821,8 @@ internal static class SharedNames
         ["BRL-WBridge"] = "BRL",
         // It bids with BRL's strong-pass model (2026-12-29).
         ["Stark-AlphaBridge"] = "BRL-StrongPass",
+        // BEN with BRL's strong-pass bidding.
+        ["Muppet"] = "BRL-StrongPass",
     };
 
     /// <summary>

@@ -36,6 +36,8 @@ namespace Abra.MatchControl
             new("BRL", null, "forced"), new("BRL-StrongPass", null, "forced"),
             // It names its system STARK-BRO: the strong pass of BRL-StrongPass, call for call.
             new("Stark-AlphaBridge", "BRL-StrongPass", Card: "BRL-StrongPass"),
+            // BEN with BRL's strong pass bidding and CardBot's card play. What it reads is by its own list.
+            new("Muppet", "BRL-StrongPass", Card: "BRL-StrongPass"),
             new("BBOBen", null, "forced"), new("BridgeBaron", null, "forced", Card: "BridgeBaron"),
         };
 
