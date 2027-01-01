@@ -422,7 +422,18 @@
   .final-card .analysis th, .final-card .analysis td { padding: 2px 12px; text-align: right; }
   .final-card .analysis th:first-child, .final-card .analysis td:first-child { text-align: left; color: var(--muted); font-weight: 400; }
   .final-card .analysis th.h { color: var(--home); } .final-card .analysis th.a { color: var(--away); }
-  .final-card { max-height: 100%; min-height: 0; overflow-y: auto; }
+  .final-card { max-height: 100%; min-height: 0; overflow-y: auto; scrollbar-color: var(--line) transparent; }
+  /* With the review the card is tall: less air, and on a wide screen what stands out beside the figures. */
+  body:not(.mobile) .final-card:has(.analysis) { padding: 20px 40px; }
+  body:not(.mobile) .final-card:has(.analysis) .score { font-size: 48px !important; margin: 4px 0 2px; }
+  body:not(.mobile) .final-card:has(.analysis) .detail { margin-top: 4px; }
+  body:not(.mobile) .final-card:has(.analysis) .hint { margin-top: 8px; }
+  body:not(.mobile) .final-card:has(.analysis) button, body:not(.mobile) .final-card:has(.analysis) a.button { margin-top: 12px; padding: 7px 22px; font-size: 18px; }
+  body:not(.mobile) .final-card .analysis { margin-top: 14px; padding-top: 12px; }
+  @media (min-width: 1000px) {
+    body:not(.mobile) .final-card .analysis:not(.pending) { max-width: 1040px; }
+    body:not(.mobile) .final-card .an-body:has(ul):has(table) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px; align-items: center; margin-top: 8px; }
+  }
   /* A big field (a round robin of all the robots) must still fit the 1080 canvas. */
   table.st.many { font-size: 15px; }
   table.st.many td { padding: 1px 10px; }
@@ -1856,7 +1867,7 @@ function analysisHtml(s) {
   const split = sp ? `<div class="an-split">Bidding <b>${signed(sp.bidding)}</b> &middot; Card play <b>${signed(sp.cardplay)}</b></div>
     <div class="an-sub">IMPs to ${esc(a.team1)}: the contracts reached, scored double dummy, and what the play did to them</div>` : "";
   // The split's own sentence repeats the line above; the rest are what to look at.
-  const points = (a.insights || []).filter(i => !/bidding and cardplay|cardplay and bidding|margin is/i.test(i.headline)).slice(0, 3);
+  const points = (a.insights || []).filter(i => !/^the (bidding|card play) (decided|and the card play)|bidding and cardplay|cardplay and bidding|margin is/i.test(i.headline)).slice(0, 3);
   const list = points.length ? `<ul>${points.map(i => `<li>${esc(i.headline)}${i.detail ? ` <span class="an-sub">${esc(i.detail)}</span>` : ""}</li>`).join("")}</ul>` : "";
   const t = a.teams || [];
   const lead = name => (a.leads || []).find(l => l.team === name && l.strain === "all");
@@ -1871,7 +1882,7 @@ function analysisHtml(s) {
   ] : [];
   const table = rows.length ? `<table><tr><th></th><th class="h">${esc(t[0].name)}</th><th class="a">${esc(t[1].name)}</th></tr>
     ${rows.map(([label, f]) => `<tr><td>${label}</td><td>${f(t[0])}</td><td>${f(t[1])}</td></tr>`).join("")}</table>` : "";
-  return split || list || table ? `<div class="analysis">${split}${list}${table}</div>` : "";
+  return split || list || table ? `<div class="analysis">${split}<div class="an-body">${list}${table}</div></div>` : "";
 }
 
 // The end of the match: the result, who won, and the match's PBN to save.

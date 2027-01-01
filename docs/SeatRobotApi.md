@@ -69,10 +69,10 @@ Board 7, North deals, North/South are vulnerable. North opens 1♠, South raises
 
 ```
 GET /bid?seat=N&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=&hand=AKQ82.AJ4.KT9.76
- -> {"bid": "1S", "explanation": "5+ spades, 12-21 points"}
+ -> {"bid": "1S", "explanation": "12-21 HCP, 5+ spades"}
 
 GET /bid?seat=S&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--&hand=T73.762.A54.Q985
- -> {"bid": "2S", "explanation": "3+ spades, 6-9 points"}
+ -> {"bid": "2S", "explanation": "6-9 HCP, 3+ spades"}
 
 GET /lead?seat=E&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--4S------&hand=J9.KQ98.876.J432
  -> {"card": "HK"}
@@ -126,9 +126,16 @@ Please do; it makes matches far better to watch, and your opponents play against
 
 Explain every call that says something, not only the artificial ones. `alert` means that the call is artificial.
 
+The text is free. If you have no style of your own, write the points first and then the suits: `"15-17 HCP, 2-5 hearts, 2-5 spades"`.
+Programs can read that too, and [Cadabra](../src/Cadabra/README.md) compares it with the hand after the match.
+
+- Write `HCP` for high-card points and `total points` when you count distribution as well. `points` alone can mean either.
+- `5+ spades` is five or more, `4-5 hearts` is four or five, and `up to 3 clubs` is at most three.
+- When there is nothing to tell, leave the explanation out. A `?` tells your opponents nothing.
+
 ### Hear what the opponents' calls mean
 
-`meanings` is a JSON list with one text for each call in `ctx`: `["5+ spades, 12-21 points","","3+ spades, 6-9 points"]`.
+`meanings` is a JSON list with one text for each call in `ctx`: `["12-21 HCP, 5+ spades","","6-9 HCP, 3+ spades"]`.
 
 - You are told about your **opponents'** calls. Your own and your partner's are empty, as at a real table, unless the request
   says `partnerMeanings=true`.

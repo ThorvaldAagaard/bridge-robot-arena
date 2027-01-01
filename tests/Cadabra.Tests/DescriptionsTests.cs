@@ -13,6 +13,11 @@ namespace Cadabra.Tests
         [InlineData("S=2-5,C=2-5,HCP=15-18,Stop_C=1 :: Natural", "S 2-5, C 2-5, HCP 15-18")]
         [InlineData("* 5 to 7 cards in spades, up to 6 cards in hearts, up to 11 HCP.", "S 5-7, H 0-6, HCP 0-11")]
         [InlineData("* 4 to 13 cards in diamonds, 10 to 35 total points.", "D 4-13")]
+        [InlineData("10-21 points. At least 4D. At most 5H. At most 5S.", "HCP 10-21", "D 4+", "H 0-5", "S 0-5")]
+        [InlineData("15-17 points. At least 2C. 2-5H.", "HCP 15-17", "C 2+", "H 2-5")]
+        [InlineData("At most 12 points.", "HCP 0-12")]
+        [InlineData("* Stayman: At least 8 points. At most 4H.", "HCP 8+", "H 0-4")]
+        [InlineData("8-16 total points. Exactly 4D.", "D 4")]
         public void Limits_are_read_from_the_ways_robots_write_them(string text, params string[] expected)
             => Assert.All(expected, e => Assert.All(e.Split(", "), limit => Assert.Contains(limit, Said(text).Split(", "))));
 
@@ -21,6 +26,10 @@ namespace Cadabra.Tests
         [InlineData("5+ spades, or 5+ hearts")]
         [InlineData("Typical 9-17 HCP, 4-6 diamonds")]
         [InlineData("2-12 total points")]
+        [InlineData("At least 13 total points.")]
+        [InlineData("15-17 points")]
+        [InlineData("* 6hcp or weak minor: At most 3H.")]
+        [InlineData("?")]
         [InlineData("Denies 4 spades")]
         [InlineData("natural")]
         [InlineData("*")]
@@ -71,5 +80,20 @@ namespace Cadabra.Tests
             Assert.Equal(new DescribedCalls("Beta", 14, 4, 2, 0, 0, 2), teams[1]);
             Assert.Equal((2, 2), (teams[0].Checked, teams[0].Within));
         }
+
+        /// <summary>RoboBridge writes "?" for a call it has no explanation of.</summary>
+        [Fact]
+        public void A_question_mark_is_no_explanation()
+        {
+            string pbn = Record("1", "Open", "1S =1= 1NT =2= Pass =3= Pass\nPass", "S=5+,HCP=11-21", "?", "At most 5 points.")
+                + Record("1", "Closed", "Pass 1NT Pass Pass\nPass");
+            var (teams, _) = Descriptions.Check(Match.Read(pbn));
+            Assert.Equal(("Alpha", 2), (teams[0].Team, teams[0].Explained));
+            Assert.Equal(("Beta", 0), (teams[1].Team, teams[1].Explained));
+        }
+
+        /// <summary>The form docs/SeatRobotApi.md recommends.</summary>
+        [Fact]
+        public void The_recommended_form_is_read_in_full() => Assert.Equal("HCP 15-17, H 2-5, S 2-5, C 0-3", Said("15-17 HCP, 2-5 hearts, 2-5 spades, up to 3 clubs"));
     }
 }

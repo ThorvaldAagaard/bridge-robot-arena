@@ -135,6 +135,11 @@ namespace Cadabra
         private static readonly Regex PointsText = new(Number + @"HCP\b", Plain | RegexOptions.IgnoreCase);
         private static readonly Regex LengthText = new(Number + @"(?:cards?\s+in\s+)?(?:(spade|heart|diamond|club)s?\b|!([SHDC])(?![a-z])|([♠♥♦♣]))", Plain | RegexOptions.IgnoreCase);
         private static readonly Regex UpTo = new(@"\bup\s+to\s+(?=\d)", Plain | RegexOptions.IgnoreCase);
+        /// <summary>
+        /// RoboBridge: "* Stayman: At least 8 points. At most 4H. 2-5S." Its points are high-card points: 1643 of 1709 ranges fitted
+        /// the hand exactly (60 match files, 2027-01-01), and it writes "total points" for the others.
+        /// </summary>
+        private static readonly Regex Sentence = new(@"^[\s*]*(?:(?<about>[^:]+):\s*)?(?:(?<bound>At least|At most|Exactly)\s+)?(?<min>\d+)(?:-(?<max>\d+))?\s*(?<what>points|[SHDC])\s*$", Plain);
         /// <summary>Text that does not promise what it names, or promises one of several things.</summary>
         private static readonly Regex Uncertain = new(@"\b(or|either|typical(ly)?|usually|often|may|might|can|could|possibl[ey]|probably|partner|opener|combined|denies|no|not|without|unless|if|asks?|asking|less|fewer|under|over|most|max(imum)?|min(imum)?|least)\b|[<>/]", Plain | RegexOptions.IgnoreCase);
 
@@ -147,6 +152,9 @@ namespace Cadabra
                 .Select(m => ToLimit(m.Groups[1].Value, m.Groups[2].Success ? m.Groups[2] : m.Groups[3], m.Groups[4], m.Groups[5])).ToList();
             if (found.Count == 0)
             {
+                var sentences = text.Split('.').Select(s => Sentence.Match(s)).Where(m => m.Success && !Uncertain.IsMatch(m.Groups["about"].Value)).ToList();
+                // "15-17 points" alone may be total points; a text in this style says "total points" when it means them.
+                if (sentences.Any(m => m.Groups["bound"].Success || m.Groups["what"].Value != "points")) found.AddRange(sentences.Select(SentenceLimit));
                 // A full stop or a bracket ends what a doubtful word is about; a comma does not ("5+ spades, or 5+ hearts").
                 foreach (string part in Regex.Split(text, @"[.;()]"))
                 {
@@ -158,6 +166,17 @@ namespace Cadabra
             }
             // Two different ranges for one thing: which of them is meant cannot be known.
             return found.Distinct().GroupBy(l => l.What).Where(g => g.Count() == 1).Select(g => g.First()).Where(l => l.Says && l.Min <= l.Max).ToList();
+        }
+
+        private static Limit SentenceLimit(System.Text.RegularExpressions.Match m)
+        {
+            string what = m.Groups["what"].Value == "points" ? Points : m.Groups["what"].Value;
+            return m.Groups["bound"].Value switch
+            {
+                "At least" => ToLimit(what, m.Groups["min"], m.Groups["max"], m.Groups["bound"]),
+                "At most" => ToLimit(what, m.Groups["min"], m.Groups["max"], m.Groups["max"]) with { Min = 0 },
+                _ => ToLimit(what, m.Groups["min"], m.Groups["max"], m.Groups["max"]),
+            };
         }
 
         private static string SuitOf(System.Text.RegularExpressions.Match m)

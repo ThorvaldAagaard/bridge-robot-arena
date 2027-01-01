@@ -31,7 +31,7 @@ namespace Cadabra
         public string ResultText => PassedOut ? "" : (Tricks - Contract.Level - 6) switch { 0 => "=", > 0 and var over => $"+{over}", var under => under.ToString(CultureInfo.InvariantCulture) };
     }
 
-    /// <summary>One call: "1NT", "X", "Pass", and its explanation if it has one.</summary>
+    /// <summary>One call: "1NT", "X", "Pass", and its explanation if it has one; "?" and "*" alone explain nothing.</summary>
     public sealed record TableCall(PbnPlayer Player, string Call, string? Explanation, bool Alerted = false);
 
     /// <summary>One board at both tables.</summary>
@@ -99,7 +99,7 @@ namespace Cadabra
                     PbnBidType.Pass => "Pass", PbnBidType.Double => "X", PbnBidType.Redouble => "XX",
                     _ => $"{bid.Level}{(bid.Suit is null or PbnSuit.NoTrump ? "NT" : bid.Suit.Value.ToChar())}",
                 };
-                calls.Add(new TableCall(player, call, string.IsNullOrWhiteSpace(bid.Explanation) ? null : bid.Explanation.Trim(), bid.IsAlerted));
+                calls.Add(new TableCall(player, call, bid.Explanation?.Any(char.IsLetterOrDigit) == true ? bid.Explanation.Trim() : null, bid.IsAlerted));
                 player = player.GetNextPlayer();
             }
             return calls;

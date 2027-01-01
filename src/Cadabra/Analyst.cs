@@ -205,7 +205,8 @@ namespace Cadabra
                     detail + (sure.BoardsNeeded is { } n ? $" If the difference is real, it takes about {Round(n)} boards to show it." : "")));
             }
             if (split.Bidding != 0 || split.Cardplay != 0)
-                list.Add(new Insight(Math.Abs(split.Bidding) >= Math.Abs(split.Cardplay) ? "The bidding decided more than the card play." : "The card play decided more than the bidding.",
+                list.Add(new Insight(Math.Abs(split.Bidding).CompareTo(Math.Abs(split.Cardplay)) switch
+                    { > 0 => "The bidding decided more than the card play.", < 0 => "The card play decided more than the bidding.", _ => "The bidding and the card play decided equally much." },
                     $"Bidding {Math.Abs(split.Bidding)} IMPs to {(split.Bidding >= 0 ? match.Team1 : match.Team2)}, card play {Math.Abs(split.Cardplay)} to {(split.Cardplay >= 0 ? match.Team1 : match.Team2)}."));
             foreach (string team in new[] { match.Team1, match.Team2 }.Distinct())
                 if (findings.Where(f => f.Team == team && f.Imps >= 5).MaxBy(f => f.Imps) is { } worst)
