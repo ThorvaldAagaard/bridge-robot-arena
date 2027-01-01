@@ -4,7 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Abra.Pbn/Abra.Pbn.csproj" />
-    <!-- Not public API yet: the card tables are to become data files. -->
+    <!-- Two helpers of the robot classes are internal; the card tables are public. -->
     <InternalsVisibleTo Include="Abra.SeatMatch" />
     <InternalsVisibleTo Include="Abra.MatchControl" />
     <InternalsVisibleTo Include="Abra.TmSeatApi" />

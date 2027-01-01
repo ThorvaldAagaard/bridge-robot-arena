@@ -9,6 +9,7 @@ install it** and **how to start it** for ABRA.
 |---|---|---|---|
 | [BEN](#ben) | Free | Docker downloads it | In Docker, with one command |
 | [Rusty](#rusty) | Free | Docker downloads it. [Its home page](https://bridge-craftwork.com/) | In Docker, with one command |
+| [Contr52](#contr52) | Free | Docker downloads it. [Source code](https://github.com/irom77/contr52) | In Docker, with one command |
 | [BBA](#bba) | Free | [Its home page](https://sites.google.com/view/bbaenglish) | On Windows, with a script from ABRA |
 | [WBridge5](#wbridge5) | Free | [wbridge5.com](http://www.wbridge5.com/) | On Windows, with a script from ABRA, or [in Docker](Docker.md#wbridge5-step-by-step) |
 | [Ray's Bridge Game](#rays-bridge-game) | See its page | [raysbridgegame.com](https://raysbridgegame.com/) | On Windows, with a script from ABRA |
@@ -104,6 +105,22 @@ docker run -d --restart unless-stopped --name rusty -p 8006:8006 ghcr.io/bridge-
 |---|---|
 | Address in ABRA | `http://localhost:8006`, for both rooms |
 | System it plays | Write `GIB-BBO`: it plays nearly the same 2/1 as GIB on BBO, and does not tell ABRA its system |
+| Needs | About 1 GB of memory, and an ordinary PC processor (amd64): there is no image for ARM |
+
+## Contr52
+
+An [open-source robot](https://github.com/irom77/contr52) built on Creole. It bids GIB's 2/1 as BBO plays it.
+
+**Get, install and start it:** you need [Docker](https://docs.docker.com/get-docker/). This command does the rest:
+
+```
+docker run -d --restart unless-stopped --name contr52 -p 8076:8080 ghcr.io/irom77/contr52:latest
+```
+
+| | |
+|---|---|
+| Address in ABRA | `http://localhost:8076`, for both rooms |
+| System it plays | `GIB-BBO`; it tells ABRA so itself. It reads every opponent as `GIB-BBO` too |
 | Needs | About 1 GB of memory, and an ordinary PC processor (amd64): there is no image for ARM |
 
 ## BBA

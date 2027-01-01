@@ -24,11 +24,13 @@ namespace Abra.MatchControl
             new("MortyAI", "GIB"), new("MortyAINovel", "GIB", Card: "MortyAINovel"), new("Jethro", "GIB", Card: "Jethro"),
             new("Tenace", "GIB", Card: "Tenace"), new("OpenBridge", "GIB"), new("Redoublet", "GIB"), new("BridgeCaptain", "GIB"),
             new("Sid", "GIB"), new("BridgeCup", "GIB"),
+            // Built on Creole, on GIB-BBO only. Read as BBO's own, so every table says GIB-BBO and none GIB 6.2.
+            new("Contr52", "BBOBen"),
             new("CardBot", "BEN"),
             new("BBAZBridge", "BBA", "bba"),
             // It names its system 21GF: BBA's 2/1 with changes of its own.
             new("BridgePro", "BBA"),
-            // By the same author; its card is four settings off Bridge Pro's (v1.1).
+            // By the same author; its card is close to Bridge Pro's (v1.2: eight settings differ, three of them leads).
             new("Kinjal", "BBA"),
             new("RoboBridge", null, "robobridge"),
             // These do not list the systems they read, or only under names of their own.

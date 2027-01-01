@@ -116,6 +116,21 @@ namespace Abra.MatchControl.Tests
             Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("BridgeCup", "GIB"));
         }
 
+        /// <summary>Contr52 bids GIB's 2/1 as BBO does, and reads only that: it is told GIB-BBO or nothing, never a name it would refuse.</summary>
+        [Fact]
+        public void Contr52_is_read_as_GIB_on_BBO_and_told_only_what_it_lists()
+        {
+            var robot = new AddedRobot("Contr52", "GIB-BBO", "http://h:1", Says: "Contr52").ToEngine();
+            Assert.Equal("Contr52", robot.KnownAs);
+            var lists = new EngineReads(new[] { "BEN-21GF", "GIB-BBO", "GIB-21GF", "SAYC" }, true);
+            Assert.Equal("GIB-BBO", Sent("theirSystem", Added("RoboBridge"), robot, lists));
+            Assert.Equal("gib_bbo", Sent("theirSystem", Added("Creole"), robot, ListsNothing));
+            Assert.Equal("GIB-BBO", SeatApi.OpponentCards.BenReadName("Contr52", "BBOBen"));
+            Assert.Equal("GIB-BBO", CardAlignment.For(Added("CardBot"), robot, null, lists with { Players = false }).Told);
+            foreach (string opponent in new[] { "Brill", "BEN", "WBridge5", "BRL-StrongPass", "Sid" })
+                Assert.Contains(Sent("theirSystem", robot, Added(opponent), new(new[] { "GIB-BBO" }, false)), new[] { null, "GIB-BBO" });
+        }
+
         /// <summary>STARK AlphaBridge bids BRL's strong pass: told as that where it is listed, and never as a natural card.</summary>
         [Fact]
         public void Stark_AlphaBridge_is_read_as_the_strong_pass_it_plays()
@@ -170,7 +185,7 @@ namespace Abra.MatchControl.Tests
         /// <summary>Bridge Pro plays 21GF. BEN, which does not list that name, was told nothing, and RoboBridge read it as BEN.</summary>
         [Theory]
         [InlineData("RoboBridge", true, "LIA-21GF", "LIA-21GF", "BEN-21GF", "BBA-ZBridge")]
-        [InlineData("BEN", false, "BBA-21GF", "BEN-21GF", "GIB-BBO", "BBA-21GF")]
+        [InlineData("BEN", false, "LIA-21GF", "BEN-21GF", "GIB-BBO", "BBA-21GF", "LIA-21GF")]
         [InlineData("BBA ZBridge", false, "BBA-21GF", "21GF", "BBA-21GF")]
         public void Bridge_Pro_is_read_as_the_nearest_card_listed(string reader, bool players, string told, params string[] lists)
         {
@@ -180,16 +195,64 @@ namespace Abra.MatchControl.Tests
             Assert.Equal(told, Sent("theirSystem", Added(reader), bridgePro, reads) ?? CardAlignment.For(Added(reader), bridgePro, null, reads).Told);
         }
 
+        /// <summary>BEN lists these robots' own cards from 0.9.0.7 (CardBot's from 0.9.0.9); it was told GIB-BBO, BEN-21GF or BBA-Sayc for them.</summary>
+        [Theory]
+        [InlineData("Rusty", "Rusty", "Rusty")]
+        [InlineData("Creole", "Creole", "Creole")]
+        [InlineData("BridgeBaron", "BridgeBaron", "BridgeBaron")]
+        [InlineData("CardBot", "BEN", "CardBot-RL")]
+        [InlineData("WBridge5", "WBridge5", "WBridge5-Sayc")]
+        [InlineData("RaysBridgeGame", "RaysBridgeGame", "Rays-Sayc")]
+        public void BEN_is_told_the_robots_own_card(string name, string robot, string card)
+            => Assert.Equal(card, SeatApi.OpponentCards.BenReadName(name, robot));
+
+        /// <summary>An older BEN answers 400 to a card it does not list, so it is told the nearest it lists.</summary>
+        [Theory]
+        [InlineData("CardBot-RL,BEN-21GF", "CardBot-RL")]
+        [InlineData("BEN-21GF", "BEN-21GF")]
+        public void An_older_BEN_is_told_the_nearest_card_it_lists(string lists, string told)
+        {
+            var ben = new EngineDef { Name = "BEN", Kind = "ben", Reads = "ben", Url = "http://e" };
+            var cardbot = new EngineDef { Name = "CardBot", Kind = "seatapi", System = "CardBot-RL", ReadAs = "BEN", Url = "http://c" };
+            Assert.Equal(told, Sent("theirSystem", ben, cardbot, new EngineReads(lists.Split(','), false)));
+        }
+
+        /// <summary>SAYC is a card of its own, not RoboBridge's old name: RoboBridge's card is sent as SAYC only where its own name is not listed.</summary>
+        [Fact]
+        public void SAYC_is_not_Robo_Sayc()
+        {
+            Assert.False(SeatApi.SeatApiCardNames.Same("SAYC", "Robo-Sayc"));
+            Assert.Equal("SAYC", SeatApi.SeatApiCardNames.AdvertisedOrFamily("Robo-Sayc", new[] { "SAYC", "21GF" }));
+            Assert.Equal("SAYC", SeatApi.SeatApiCardNames.Card("BEN-SAYC"));
+            Assert.Equal("RoboBridge", SeatApi.SeatApiSystems.SystemFor("SAYC"));
+            Assert.Equal("Robo-Sayc", SeatApi.SeatApiSystems.SharedNameFor("RoboBridge"));
+            Assert.Equal("StrongPass", SeatApi.SeatApiSystems.SystemFor("BRL-StrongPass"));
+        }
+
         /// <summary>Kinjal's card is close to Bridge Pro's, and the same cards are nearest to it, so it is read as Bridge Pro is.</summary>
         [Theory]
         [InlineData("RoboBridge", true, "LIA-21GF", "LIA-21GF", "BEN-21GF", "BBA-ZBridge")]
-        [InlineData("BEN", false, "BBA-21GF", "BEN-21GF", "GIB-BBO", "BBA-21GF")]
+        [InlineData("BEN", false, "LIA-21GF", "BEN-21GF", "GIB-BBO", "BBA-21GF", "LIA-21GF")]
         public void Kinjal_is_read_as_Bridge_Pro_is(string reader, bool players, string told, params string[] lists)
         {
             var kinjal = Added("Kinjal", "Kinjal");
             var reads = new EngineReads(lists, players);
             Assert.Equal("Kinjal", kinjal.KnownAs);
             Assert.Equal(told, Sent("theirSystem", Added(reader), kinjal, reads) ?? CardAlignment.For(Added(reader), kinjal, null, reads).Told);
+        }
+
+        /// <summary>Lia's card is nearer to both than BBA's (2027-01-01). BEN without it, and a card chosen for the match, go by the chain.</summary>
+        [Theory]
+        [InlineData("BEN", "Bridge Pro", "LIA-21GF")]
+        [InlineData("BENCB", "Kinjal", "LIA-21GF")]
+        [InlineData("BEN", "BBA", "BBA-21GF")]
+        [InlineData("Other", "Kinjal", "BBA-21GF")]
+        public void BEN_reads_Bridge_Pro_and_Kinjal_as_Lias_card(string reader, string opponent, string told)
+        {
+            var (ben, other) = (Added(reader), Added(opponent, opponent));
+            Assert.Equal(told, CardAlignment.For(ben, other, null, new(new[] { "BEN-21GF", "BBA-21GF", "LIA-21GF" }, false)).Told);
+            Assert.Equal("BBA-21GF", CardAlignment.For(ben, other, null, new(new[] { "BEN-21GF", "BBA-21GF" }, false)).Told);
+            Assert.Equal("GIB-BBO", CardAlignment.For(ben, other, "GIB-BBO", new(new[] { "GIB-BBO", "BBA-21GF", "LIA-21GF" }, false)).Told);
         }
 
         /// <summary>Both are read as BBA, which signals UDCA, but signal standard themselves. Creole was told UDCA.</summary>

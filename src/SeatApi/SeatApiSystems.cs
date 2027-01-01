@@ -1,3 +1,5 @@
+namespace SeatApi;
+
 /// <summary>
 /// Brill.Service as a Seat Robot API server for systems and carding (the Seat Robot API section 3, "Systems and
 /// carding", and section 4, <c>GET /</c>): which shared names it advertises, and how a request's relative
@@ -31,12 +33,16 @@ public static class SeatApiSystems
         ("BBA-ZBridge", "BBAZBridge"),
         ("LIA-21GF", "Lia"),
         ("Robo-Sayc", "RoboBridge"),
+        // The generic SAYC card has no model of its own: read with RoboBridge's. Listed after it, so RoboBridge's name stays Robo-Sayc.
+        ("SAYC", "RoboBridge"),
         ("Rays-Sayc", "RaysBridgeGame"),
         ("Shark-Sayc", "Shark"),
         ("MicroBridge", "MicroBridge"),
         ("WBridge5-Sayc", "WBridge5"),
         ("Pidgin", "Pidgin"),
         ("BRL-Sayc", "BRL"),
+        // BRL's strong pass (dealer's Pass = an opening hand, 1C = weak). No card describes it, so the name is the robot's own.
+        ("BRL-StrongPass", "StrongPass"),
         ("QPlus-21GF", "QPlus"),
         ("Meadowlark", "Meadowlark"),
         // CardBot's default card (2026-12-15): distilled from 11M of its author's auctions; read with BEN-21GF,

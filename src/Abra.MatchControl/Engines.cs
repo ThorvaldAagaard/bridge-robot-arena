@@ -325,7 +325,11 @@ namespace Abra.MatchControl
                 case "ben":
                     // The opponent's card name, which BEN lists in readsSystems; nothing for an engine with no card.
                     // A chosen card: the nearest card BEN lists (CardAlignment), else its table for that card's robot.
-                    if ((theirChosen == null ? BenReadName(opponent) : reading?.Told ?? OpponentCards.BenReadName(theirRobot, theirRobot)) is { } benCard)
+                    // An older BEN lacks the newest cards and answers 400 to a name it does not list: it is told the nearest it lists, if any.
+                    string? benName = theirChosen == null ? BenReadName(opponent) : reading?.Told ?? OpponentCards.BenReadName(theirRobot, theirRobot);
+                    if (benName != null && reads?.ReadsSystems is { } benLists && CardAlignment.Listed(benName, benLists) == null)
+                        benName = CardAlignment.Walk(theirCard, n => CardAlignment.Listed(n, benLists)).Found ?? benName;
+                    if (benName is { } benCard)
                     {
                         Param(a, side, "theirSystem", benCard);
                         Param(a, side, "theirCarding", theirCarding ?? benCard);

@@ -10,7 +10,7 @@ namespace SeatApi
     /// advertises (<see cref="Advertised"/>), so a robot server that lists only the old names keeps working.
     /// </para>
     /// </summary>
-    internal static class SeatApiCardNames
+    public static class SeatApiCardNames
     {
         /// <summary>Card name -> the old names that mean the same system.</summary>
         public static IReadOnlyList<(string Card, string[] Aliases)> All { get; } = new (string, string[])[]
@@ -23,7 +23,10 @@ namespace SeatApi
             // "21GF" was BEN-21GF's old name, so a robot described as 2/1 was read as BEN.
             ("21GF", Array.Empty<string>()),
             ("BEN-21GF", Array.Empty<string>()),
-            ("Robo-Sayc", new[] { "SAYC" }),
+            // SAYC with no robot's specifics (SAYC.bbsa); BEN-SAYC is its old name. Until 2026-12-24 the bare "SAYC" was
+            // Robo-Sayc's old name, so a robot's own SAYC card was compared with RoboBridge's.
+            ("SAYC", new[] { "BEN-SAYC" }),
+            ("Robo-Sayc", Array.Empty<string>()),
             // Ray's Bridge Game's own card since 2026-12-06 (read as BBA-Sayc / Robo-Sayc before): its rules file
             // is a plain SAYC with Stayman, Jacoby, weak twos, strong 2C and RKC, and none of BBA-Sayc's extras.
             ("Rays-Sayc", Array.Empty<string>()),
@@ -44,7 +47,7 @@ namespace SeatApi
 
         /// <summary>
         /// The reserved generic system names (the Seat Robot API section 3, "Generic names"): a system, not a
-        /// robot's card. SAYC is also Robo-Sayc's old name; as a generic name it is kept as it is.
+        /// robot's card. 21GF and SAYC are also cards of their own that no robot is named for.
         /// </summary>
         public static readonly IReadOnlySet<string> GenericSystems =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "21GF", "SAYC", "ACOL", "SEF", "PRECISION", "POLISH" };
@@ -68,6 +71,8 @@ namespace SeatApi
             ["BBA-ZBridge"] = "BBAZBridge",
             ["LIA-21GF"] = "Lia",
             ["Robo-Sayc"] = "RoboBridge",
+            // The generic SAYC card is no robot's; the tables have none for it and read it as RoboBridge.
+            ["SAYC"] = "RoboBridge",
             ["Rays-Sayc"] = "RaysBridgeGame",
             ["Shark-Sayc"] = "PowerShark",
             ["MicroBridge"] = "MicroBridge",
@@ -137,6 +142,8 @@ namespace SeatApi
             // sent 21GF as WBridge5-21GF, which WBridge5 does not play).
             ["WBridge5-Sayc"] = "SEF",
             ["Rays-Sayc"] = "SAYC",
+            // RoboBridge's own card (2026-12-24, when SAYC stopped being its old name): SAYC where it is not listed.
+            ["Robo-Sayc"] = "SAYC",
             // Creole's card is a copy of GIB-BBO (2026-12-06): a server that does not list Creole reads it as GIB on
             // BBO (user: "use GIB-BBO if the opponent does not know Creole").
             ["Creole"] = "GIB-BBO",
@@ -150,6 +157,11 @@ namespace SeatApi
             // Its two team cards, by the card its server gives for each.
             ["CardBot-GIB-Team"] = "GIB-BBO",
             ["CardBot-21GF-Team"] = "Brill-21GF",
+            // Sid's own 2/1 card (its default is GIB-BBO): GIB-BBO with 8 settings changed.
+            ["Sid-21GF"] = "GIB-BBO",
+            // Bridge Pro's and Kinjal's cards: BBA-21GF with changes; their servers name them 21GF.
+            ["BridgePro-21GF"] = "21GF",
+            ["Kinjal-21GF"] = "21GF",
             // BridgeCup's five systems (2027-01-01; its default is GIB-BBO): its GET /cc answers GIB-BBO's card for BridgeCup-21GF,
             // and the others each by its system (BenjiAcol and Natural: a 12-14 1NT, BBA's Acol type).
             ["BridgeCup-21GF"] = "GIB-BBO",
@@ -157,6 +169,12 @@ namespace SeatApi
             ["BridgeCup-Precision"] = "PRECISION",
             ["BridgeCup-BenjiAcol"] = "ACOL",
             ["BridgeCup-Natural"] = "ACOL",
+            // Lia's other systems: each its generic system where it is not listed.
+            ["LIA-Sayc"] = "SAYC",
+            ["LIA-SEF"] = "SEF",
+            ["LIA-Acol"] = "ACOL",
+            ["LIA-Precision"] = "PRECISION",
+            ["LIA-PolishClub"] = "POLISH",
         };
 
         /// <summary>The generic system of a card name or alias (<c>LIA-21GF</c> -> <c>21GF</c>); null when it has none.</summary>

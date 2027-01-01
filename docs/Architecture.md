@@ -59,8 +59,8 @@ other folders may not be copied into them.
    the robot its hand and everything that has happened on the board.
 4. If the match is on the air, SeatMatch sends each call and card to Live Host, which passes it on to everybody watching.
 5. If a robot does not answer, the match pauses after a few tries and the organiser is told why. It can be resumed where it stopped.
-6. When the match is over, Match Control stores the files, sends the match to Cadabra, and puts both on the live page under the past
-   matches.
+6. When the match is over, Match Control stores the files, sends the match to Cadabra, writes the figures in the first lines of the PBN
+   file, and puts both on the live page under the past matches.
 
 Each match is a program of its own, so one that fails cannot disturb the others.
 

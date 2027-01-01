@@ -580,7 +580,7 @@ namespace Abra.SeatMatch
         {
             bool Same(string? s) => s != null && string.Equals(s, system, StringComparison.OrdinalIgnoreCase);
             return Same(team.SystemName) || Same(team.SharedSystem)
-                || (team.SharedSystem != null && Same(global::SeatApiSystems.SystemFor(team.SharedSystem)));
+                || (team.SharedSystem != null && Same(SeatApi.SeatApiSystems.SystemFor(team.SharedSystem)));
         }
 
         /// <summary>A board figure for a person: "+1.25 IMPs" or "62.5%".</summary>

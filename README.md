@@ -53,7 +53,8 @@ That arena continues. Install ABRA if you want to run matches yourself.
   Finished matches can be replayed.
 - **Analyses the match** with *Cadabra*: what was possible, where the IMPs were won and lost, and whether there were
   boards enough to say who is better.
-- **Saves everything**: a PBN file with the auction, play and explanations, and the time each robot used.
+- **Saves everything**: a PBN file with the auction, play and explanations, and the time each robot used. Its first lines say
+  what each robot played and read, and give the figures of the analysis, such as how many calls were as explained.
 - **Deals fair boards** with BigDeal from a seed, or plays the boards in your own PBN file.
 
 Discord messages and e-mail are optional. ABRA needs no database and no account anywhere: everything is stored as

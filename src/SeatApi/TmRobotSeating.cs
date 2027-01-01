@@ -210,6 +210,10 @@ namespace SeatApi
             "MortyAINovel" => "MortyAINovel.bbsa",
             "OpenBridge" => "OpenBridge.bbsa",   // a copy of GIB-BBO (2026-12-14) until its probe corrects it
             "Redoublet" => "Redoublet.bbsa",   // its authors' own card (2026-12-17): GIB-BBO without 22 settings
+            "Sid" => "Sid.bbsa",
+            "BridgePro" => "BridgePro-21GF.bbsa",
+            "Kinjal" => "Kinjal-21GF.bbsa",
+            "BridgeCup" => "GIB-BBO.bbsa",   // its default
             "BBAZBridge" => "BBA-ZBridge.bbsa",   // its author's own card in matches (2026-11-30)
             // Each card's file from its probe.
             "CardBot" => "CardBot-RL.bbsa",

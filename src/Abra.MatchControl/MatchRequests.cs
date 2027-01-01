@@ -122,7 +122,7 @@ namespace Abra.MatchControl
                     cards = c.Cards,
                     defaultCard = c.Default,
                     // The system each card is bid with (GIB-BBO -> BBOGib): the form matches a field file's [BiddingSystem] with it.
-                    cardSystems = c.Cards.ToDictionary(card => card, card => global::SeatApiSystems.SystemFor(card) ?? card),
+                    cardSystems = c.Cards.ToDictionary(card => card, card => SeatApi.SeatApiSystems.SystemFor(card) ?? card),
                     reads = e.OfferedToVisitors ? ReadsFor(e, offered, cards) : null,
                 };
             });

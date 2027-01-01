@@ -6,14 +6,15 @@ namespace Abra.MatchControl
 {
     /// <summary>
     /// The analysis that follows every finished match: its PBN goes to Cadabra (CADABRA_URL, <c>POST /api/analyse</c>),
-    /// and the report is kept beside it as &lt;pbn&gt;_analysis.json. Without a CADABRA_URL there is none.
+    /// and the report is kept beside it as &lt;pbn&gt;_analysis.json. Its figures are also written in the PBN's header
+    /// (<see cref="PbnAnalysis"/>). Without a CADABRA_URL there is none.
     ///
     /// <para>The result is on the page the moment the match ends; the review follows. The live host is told
     /// at once that one is coming (<c>/publish-analysis?state=pending</c>: the finished card says
     /// "analysing"), then gets the report, for the match on screen and in the past matches alike. It runs beside
     /// whatever plays next, one at a time (each solves every board double dummy).</para>
     ///
-    /// <para>Never a reason for a match to fail: the match's result and PBN are final before this starts. A
+    /// <para>Never a reason for a match to fail: the match's result and boards are final before this starts. A
     /// review that fails is recorded on the job (<see cref="MatchJob.AnalysisError"/>), the live host is told,
     /// and the mails go out with the PBN as SeatMatch wrote it.</para>
     /// </summary>
@@ -115,6 +116,8 @@ namespace Abra.MatchControl
                 var doc = JsonNode.Parse(report);
                 await File.WriteAllTextAsync(summary, report, stoppingToken).ConfigureAwait(false);
                 _log.LogInformation("Match {Id} reviewed in {Seconds:0}s.", jobId, watch.Elapsed.TotalSeconds);
+                // Before the review is done: the mail and the report file wait for that, and take the PBN as it is then.
+                played = WriteFigures(jobId, run, pbn, played, doc);
                 if (!Finish(jobId, run, name, null)) return;   // continued meanwhile: this review is of a run that is gone
 
                 await PublishAnalysisAsync(job, "done", new JsonObject
@@ -126,6 +129,32 @@ namespace Abra.MatchControl
             finally
             {
                 _analysisSlot.Release();
+            }
+        }
+
+        /// <summary>
+        /// Puts the review's figures in the PBN's header, and returns the PBN. Unchanged when the match has been continued
+        /// meanwhile, was shown from somebody's own file, or the file cannot be written.
+        /// </summary>
+        private string WriteFigures(string jobId, int run, string path, string played, JsonNode? report)
+        {
+            string partial = path + ".partial";
+            try
+            {
+                string with = PbnAnalysis.Add(played, report);
+                lock (_gate)   // a match is continued under the same lock, and may then write this file itself
+                {
+                    var job = _jobs.FirstOrDefault(j => j.Id == jobId);
+                    if (job == null || job.Recorded || job.Continued != run || job.State != MatchState.Finished) return played;
+                    File.WriteAllText(partial, with, new UTF8Encoding(false));
+                    File.Move(partial, path, overwrite: true);
+                }
+                return with;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.LogWarning("The figures of match {Id} could not be written in its PBN: {Message}", jobId, ex.Message);
+                return played;
             }
         }
 

@@ -9,7 +9,7 @@ namespace SeatApi
     /// seat cannot drift apart on what "--" or "Db" means: the same auction string is sent to both, and either
     /// may answer in either dialect.
     /// </summary>
-    internal static class SeatRobotEncoding
+    public static class SeatRobotEncoding
     {
         /// <summary>
         /// The auction as concatenated two-character tokens, dealer first: "--" pass, "Db"

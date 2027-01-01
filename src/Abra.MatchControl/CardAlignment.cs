@@ -141,6 +141,10 @@ namespace Abra.MatchControl
                     foreach (string? itsOwn in new[] { opponent.DescribedBy, TeamArguments.AdvertisedDefault(opponent) })
                         if (itsOwn != null && Listed(itsOwn, list) is { } as_)
                             return new(reader.Name, opponent.Name, itsOwn, false, as_, null, "exact", $"told theirSystem={as_}");
+                // Bridge Pro and Kinjal are read as BBA, but BEN lists a card nearer to theirs (OpponentCards.BenReadName). BENCB is BEN's server.
+                if (chosen == null && reader.KnownAs is "BEN" or "BENCB" && opponent.KnownAs is "BridgePro" or "Kinjal"
+                    && TeamArguments.BenReadName(opponent) is { } nearer && Listed(nearer, list) is { } nearest)
+                    return R(nearest, null, "nearest", $"told theirSystem={nearest} (the nearest it lists to {opponent.Name}'s own card)");
                 var (told, step, q) = Walk(card, n => Listed(n, list));
                 return told != null
                     ? R(told, null, q, $"told theirSystem={told}" + (q == "exact" ? "" : $" (the nearest it lists to {card})"))

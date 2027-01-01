@@ -180,7 +180,7 @@ namespace SeatApi
             "CardBot" => "CardBot-RL",
             // Bridge Pro plays 21GF, which RoboBridge does not list. Of the cards it lists, Lia's is the nearest to Bridge Pro's own
             // (40 of 210 settings differ; BBA-ZBridge 44, BEN-21GF 47): 1NT semi-forcing, Bergen, Multi-Landy, RKC 1430 (2026-12-27).
-            "BridgePro" or "Kinjal" => "LIA-21GF",   // the nearest to Kinjal's card too (v1.1, 2027-01-01: 37 settings differ, BBA-ZBridge 43, BEN-21GF 49)
+            "BridgePro" or "Kinjal" => "LIA-21GF",   // the nearest to Kinjal's card too (v1.2, 2027-01-01: 35 settings differ, BBA-ZBridge 43, BEN-21GF 48)
             // Stark-AlphaBridge (2026-12-29) and Muppet bid BRL-StrongPass's strong pass.
             "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
             // BridgeDuo's own system (1H shows spades, 1S hearts, 1C and 1NT are artificial) is like no card (2026-12-30).
@@ -216,10 +216,9 @@ namespace SeatApi
         /// </summary>
         public static string? BenReadName(string name, string robot) => name switch
         {
-            "MortyAI" or "Jethro" or "Tenace" => name,
-            // Rusty, Rays-Sayc, Creole (and BridgeBaron, Pidgin): their own entries are in BEN 0.9.0.7, not yet on the
-            // deployed seat servers, which refuse an unlisted name. Switch them when 0.9.0.7 is deployed (ben-4c, 2026-12-06).
-            "Rusty" => "GIB-BBO",
+            // Rusty, Creole, BridgeBaron and Rays-Sayc (below): their own cards, which BEN lists from 0.9.0.7. An older BEN
+            // answers 400 to them.
+            "MortyAI" or "Jethro" or "Tenace" or "Rusty" => name,
             "MortyAINovel" => "MortyAI",   // its own card is not in BEN's systems.conf yet; MortyAINovel.bbsa is a copy of MortyAI's
             // OpenBridge (2026-12-14): GIB 2/1 as on BBO; its card (OpenBridge.bbsa, a copy of GIB-BBO) is not in BEN's
             // systems.conf, and its readAs GIB would give GIB 6.2's card.
@@ -228,25 +227,32 @@ namespace SeatApi
             "BridgeCup" => "GIB-BBO",   // likewise: GIB-BBO is its default; its other cards are chosen per match
             "Redoublet" => "GIB-BBO",   // likewise (2026-12-17): its authors' card is GIB-BBO without 22 settings
             "BBAZBridge" => "BBA-ZBridge",
+            // CardBot's own artificial card, in BEN from 0.9.0.9 (an older one answers 400 to the name). Read as BEN-21GF, by its
+            // readAs, its calls fitted no hand, and BEN sampled to its limit call after call.
+            "CardBot" => "CardBot-RL",
+            // Read as BBA elsewhere, but Lia's card is the nearest BEN lists: 35 settings differ for each, against 40 (Bridge Pro)
+            // and 46 (Kinjal) for BBA-21GF, which they were sent until 2027-01-01. BEN ignores theirCarding.
+            "BridgePro" or "Kinjal" => "LIA-21GF",
             "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" or "BridgeDuo" => null,
             _ => robot switch
             {
                 "Brill" => "Brill-21GF",                // Brill and BrilliaNN
                 "GIB" => "GIB-21GF",                    // GIB 6.2
-                "BBOBen" or "BridgeBaron" or "DownTwo" => "GIB-BBO",
-                "Creole" => "GIB-BBO",                  // Creole.bbsa (2026-12-06) is a copy of GIB-BBO; not in BEN's systems.conf yet
+                "BBOBen" or "DownTwo" => "GIB-BBO",
+                "BridgeBaron" => "BridgeBaron",
+                "Creole" => "Creole",
                 "BBA" => "BBA-21GF",
                 "BEN" => "BEN-21GF",
                 "Lia" => "LIA-21GF",
-                // BEN 0.9.0.6 lists only WBridge5-21GF (its WBridge5 model); an unlisted WBridge5-Sayc voided BEN v WBridge5
-                // (2026-12-07). WBridge5-Sayc from 0.9.0.7, where WBridge5-21GF means WBridge5 played 2/1 GF (ben-4c).
-                "WBridge5" => "WBridge5-21GF",
+                // The system WBridge5 plays in matches. BEN lists it from 0.9.0.7, where WBridge5-21GF means a WBridge5 that plays
+                // 2/1 GF; 0.9.0.6 listed only WBridge5-21GF and answered 400 to this name.
+                "WBridge5" => "WBridge5-Sayc",
                 "BRL" => "BRL-Sayc",                    // BRL-WBridge
                 "QPlus" => "QPlus-21GF",
                 "PowerShark" => "Shark-Sayc",
                 "MicroBridge" => "MicroBridge",
                 "RoboBridge" => "Robo-Sayc",
-                "RaysBridgeGame" => "BBA-Sayc",          // Rays-Sayc from BEN 0.9.0.7
+                "RaysBridgeGame" => "Rays-Sayc",
                 "Meadowlark" => "Meadowlark",
                 "Pidgin" => "Natural",
                 _ => null,
