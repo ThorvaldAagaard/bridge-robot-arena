@@ -6,6 +6,9 @@ namespace Cadabra
     /// <summary>One board at one table, as it was played.</summary>
     public sealed record Table(string Room, PbnContract Contract, int Tricks, bool Vulnerable, IReadOnlyList<(PbnPlayer Player, string Card)> Cards)
     {
+        /// <summary>The auction, each call with what its robot said it means.</summary>
+        public IReadOnlyList<TableCall> Calls { get; init; } = Array.Empty<TableCall>();
+
         public bool PassedOut => Contract.Level == 0;
         public PbnPlayer Declarer => Contract.Declarer;
         public bool Made => !PassedOut && Tricks >= Contract.Level + 6;
@@ -27,6 +30,9 @@ namespace Cadabra
         /// <summary>"+1", "=", "-2".</summary>
         public string ResultText => PassedOut ? "" : (Tricks - Contract.Level - 6) switch { 0 => "=", > 0 and var over => $"+{over}", var under => under.ToString(CultureInfo.InvariantCulture) };
     }
+
+    /// <summary>One call: "1NT", "X", "Pass", and its explanation if it has one.</summary>
+    public sealed record TableCall(PbnPlayer Player, string Call, string? Explanation, bool Alerted = false);
 
     /// <summary>One board at both tables.</summary>
     public sealed record Board(string Number, string Deal, Table Open, Table Closed)
@@ -58,7 +64,7 @@ namespace Cadabra
                     team2 ??= game.GetTagValue("VisitTeam", (string?)null) ?? game.GetTagValue("East", (string?)null);
                 }
                 if (!rooms.TryGetValue(number, out var both)) { rooms[number] = both = new(); order.Add(number); }
-                both[room] = (table, DealText(game.Deal));
+                both[room] = (table with { Calls = CallsOf(game) }, DealText(game.Deal));
             }
             var boards = order.Where(n => rooms[n].Count == 2 && rooms[n]["Open"].Deal == rooms[n]["Closed"].Deal)
                 .Select(n => new Board(n, rooms[n]["Open"].Deal, rooms[n]["Open"].Table, rooms[n]["Closed"].Table)).ToList();
@@ -79,6 +85,24 @@ namespace Cadabra
             bool northSouth = declarer is PbnPlayer.N or PbnPlayer.S;
             bool vulnerable = game.Vulnerable == PbnVulnerability.All || game.Vulnerable == (northSouth ? PbnVulnerability.NS : PbnVulnerability.EW);
             return new Table(room, played, tricks, vulnerable, CardsInOrder(game, declarer, strain.Value));
+        }
+
+        private static List<TableCall> CallsOf(PbnGame game)
+        {
+            var calls = new List<TableCall>();
+            var player = game.Dealer;
+            if (player == PbnPlayer.Unknown) return calls;
+            foreach (var bid in game.Auction?.Bids ?? new List<PbnBid>())
+            {
+                string call = bid.Type switch
+                {
+                    PbnBidType.Pass => "Pass", PbnBidType.Double => "X", PbnBidType.Redouble => "XX",
+                    _ => $"{bid.Level}{(bid.Suit is null or PbnSuit.NoTrump ? "NT" : bid.Suit.Value.ToChar())}",
+                };
+                calls.Add(new TableCall(player, call, string.IsNullOrWhiteSpace(bid.Explanation) ? null : bid.Explanation.Trim(), bid.IsAlerted));
+                player = player.GetNextPlayer();
+            }
+            return calls;
         }
 
         /// <summary>"N:AKQ.. ... ... ...", North first, so the two rooms' deals can be compared as text.</summary>

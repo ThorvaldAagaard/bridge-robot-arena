@@ -69,7 +69,7 @@ files in one folder.
 time each robot uses. When a tournament plays several matches at the same time, each has a tab at the top of the page, and
 every viewer chooses which one to watch. A finished match keeps its tab for half an hour.
 
-**3. See the result.** The finished match stays on the live page. Click a board in the scoresheet to see how it was
+**3. See the result.** The finished match stays on the live page, with the card each robot played and the card it read the other with. Click a board in the scoresheet to see how it was
 played at both tables, or download the PBN file. [Cadabra](src/Cadabra/README.md) explains the result a moment later:
 here that 12 boards are too few to say who is better, and that the bidding decided more than the card play.
 
@@ -250,6 +250,10 @@ A program can create the matches and read the results: [docs/MatchApi.md](docs/M
 
 A **round robin** is the one kind ABRA makes itself: tick the robots, and every pair plays one match. Its page shows the table with
 all results, what is playing now, and any match that needs your help.
+
+**Robot reports** in Match Control gives each robot a page over all its matches in a tournament: whether its calls were as it
+explained them, which artificial bids it did not alert, how its bidding and play compare with the other robots', and every match. The pages are not public. Each is one
+file that you can send to the robot's author.
 
 ### Check the cards before a match
 

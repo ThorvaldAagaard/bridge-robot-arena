@@ -91,6 +91,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchReports>());
 // Finished matches given to others: as a file, or sent to SHARE_MATCHES_URL (MatchSharing.cs).
 builder.Services.AddSingleton<MatchSharing>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchSharing>());
+// A report for each robot over a whole tournament (TournamentReports.cs).
+builder.Services.AddSingleton<TournamentReports>();
 // The cards each engine can be entered with, learned from its GET /.
 builder.Services.AddSingleton<EngineCards>();
 // The robots in Docker on this computer.
@@ -130,6 +132,25 @@ app.MapGet("/api/config", () => new
     publicUrl = options.PublicUrl,
     mail = app.Services.GetRequiredService<RequestMailer>().Enabled,
     engines = EngineCatalog.PathFor(options.DataDir),
+});
+
+// A report for each robot over a whole tournament: the tournaments there are, one report as JSON, one robot's page, all pages.
+app.MapGet("/api/tournaments", (TournamentReports reports) => reports.Enabled
+    ? reports.Groups().Select(g => new { g.Key, g.Title, finished = g.Finished.Count, g.Waiting, g.LastUtc }) : Enumerable.Empty<object>());
+app.MapGet("/api/tournaments/report", async (string key, TournamentReports reports, CancellationToken ct) =>
+{
+    var (report, error) = await reports.GetAsync(key, ct);
+    return report == null ? Results.Text(error, statusCode: 422) : Results.Ok(report);
+});
+app.MapGet("/api/tournaments/robot", async (string key, string robot, TournamentReports reports, CancellationToken ct) =>
+{
+    var (report, error) = await reports.GetAsync(key, ct);
+    return report == null ? Results.Text(error, statusCode: 422) : TournamentReports.Page(report, robot) is { } page ? Results.Content(page, "text/html; charset=utf-8") : Results.NotFound("That robot has no finished match in it.");
+});
+app.MapGet("/api/tournaments/robots.zip", async (string key, TournamentReports reports, CancellationToken ct) =>
+{
+    var (report, error) = await reports.GetAsync(key, ct);
+    return report == null ? Results.Text(error, statusCode: 422) : Results.File(TournamentReports.Zip(report), "application/zip", "robot-reports.zip");
 });
 
 // The organiser's message on the live page (finished card and idle page): MatchRunner.Idle.cs.

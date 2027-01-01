@@ -361,7 +361,7 @@ namespace Abra.MatchControl
                     Param(a, side, "theirSystem", CreoleReadName(theirRobot));
                     Param(a, side, "ourCarding", "STANDARD");
                     // UDCA where the opponent's carding.json says low encourages.
-                    Param(a, side, "theirCarding", OpponentCards.CreoleReadCarding(theirRobot));
+                    Param(a, side, "theirCarding", OpponentCards.CreoleReadCarding(opponent.KnownAs ?? opponent.Name, theirRobot));
                     break;
                 // A Brill-kind team (Brill, BrilliaNN) reads by --*-system; its reading's "Systems/<name>" only describes
                 // that, and sent as theirSystem it is a 400 (BrilliaNN v WBridge5, 2026-12-12).

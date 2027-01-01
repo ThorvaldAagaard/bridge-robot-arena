@@ -202,6 +202,13 @@
       <h2>Round robins</h2>
       <div id="events"></div>
     </section>
+    <section id="toursBox" hidden>
+      <h2>Robot reports</h2>
+      <div class="note">One page for each robot over all its matches in a tournament: whether its calls were as explained, artificial bids it did not alert, and its bidding and play. It is not shown on the live page; send a robot's page to its author.</div>
+      <div class="controls"><select id="tourPick" aria-label="Tournament"></select> <button class="small" id="tourGo" type="button">Make the reports</button></div>
+      <div id="tourMsg" class="msg"></div>
+      <div id="tourRobots" class="files"></div>
+    </section>
     <section>
       <h2>Matches <span id="jobCount" class="note"></span></h2>
       <div class="filters">
@@ -570,6 +577,34 @@ async function rrSubmit(ev) {
     location.href = `roundrobin.html?id=${encodeURIComponent(evt.id)}`;
   } catch (e) { $('rrMsg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
   finally { $('rrSubmit').disabled = false; }
+}
+
+// The robots' reports over a whole tournament (TournamentReports.cs).
+let tours = '';
+async function loadTours() {
+  const list = await api('/api/tournaments');
+  $('toursBox').hidden = !list.length;
+  const html = list.map(t => `<option value="${esc(t.key)}">${esc(t.title)} (${t.finished} finished${t.waiting ? `, ${t.waiting} to go` : ''})</option>`).join('');
+  if (html === tours) return;   // drawn again only when it changes, or it would close while someone chooses
+  tours = html;
+  const chosen = $('tourPick').value;
+  $('tourPick').innerHTML = html;
+  if (list.some(t => t.key === chosen)) $('tourPick').value = chosen;
+}
+async function makeTourReports() {
+  const key = encodeURIComponent($('tourPick').value);
+  $('tourGo').disabled = true;
+  $('tourRobots').innerHTML = '';
+  $('tourMsg').className = 'msg note';
+  $('tourMsg').textContent = 'Cadabra is reading the matches…';
+  try {
+    const r = await api(`/api/tournaments/report?key=${key}`);
+    const told = r.robots.filter(x => x.mismatches.some(m => m.pattern)).map(x => x.name);
+    $('tourMsg').textContent = `${r.matches} matches. ` + (told.length ? `With a call that is often not as explained: ${told.join(', ')}.` : 'No robot had a call that was often not as explained.');
+    $('tourRobots').innerHTML = r.robots.map(x => `<a href="/api/tournaments/robot?key=${key}&robot=${encodeURIComponent(x.name)}" target="_blank">${esc(x.name)}</a>`).join(' ')
+      + ` <a href="/api/tournaments/robots.zip?key=${key}">All, as a zip file</a>`;
+  } catch (e) { $('tourMsg').className = 'msg bad'; $('tourMsg').textContent = e.message; }
+  finally { $('tourGo').disabled = false; }
 }
 
 let events = [];
@@ -1058,6 +1093,26 @@ function analysisHtml(a) {
     + a.blunders.map(b => `<tr><td>${esc(b.team)}</td><td>${b.role}</td><td>${b.strain}</td><td class="n">${b.tricks}</td><td class="n">${b.contracts}</td><td class="n">${b.contracts ? (b.tricks / b.contracts).toFixed(2) : '-'}</td></tr>`).join('') + '</table>';
   if ((a.leads || []).length) html += '<h3>Opening leads (double dummy)</h3><table><tr><th>Team</th><th>Strain</th><th>Leads</th><th>DDOLAR</th><th>ADDOLAR</th><th>Bad</th><th>Tricks</th></tr>'
     + a.leads.map(l => `<tr><td>${esc(l.team)}</td><td>${l.strain}</td><td class="n">${l.leads}</td><td class="n">${l.ddolar.toFixed(1)}%</td><td class="n">${l.addolar == null ? '-' : l.addolar.toFixed(1) + '%'}</td><td class="n">${l.bad}</td><td class="n">${l.tricksLost}</td></tr>`).join('') + '</table>';
+  // Absent in a report from before Cadabra compared the calls with their explanations.
+  if ((a.describedCalls || []).some(d => d.checked)) {
+    html += '<h3>Were the calls as explained?</h3><table><tr><th>Team</th><th>Calls</th><th>Explained</th><th>Checked</th><th>As explained</th><th>Near</th><th>Far off</th></tr>'
+      + a.describedCalls.map(d => `<tr><td>${esc(d.team)}</td><td class="n">${d.calls}</td><td class="n">${d.explained}</td><td class="n">${d.checked}</td><td class="n">${d.within}</td><td class="n">${d.near}</td><td class="n">${d.far}</td></tr>`).join('') + '</table>'
+      + '<div class="note">Checked: the explanation states high-card points or suit lengths. Near: up to 2 points or 1 card outside. Far off: more than that.</div>';
+    const example = e => `Board ${esc(e.board)} ${esc(e.room)}, ${esc(e.player)}: ${esc(e.hand)} after ${esc(e.auction || 'no call')} (${esc(e.difference)})`;
+    const table = list => '<table><tr><th>Team</th><th>Call</th><th>Far off</th><th>Explanation</th><th>Examples</th></tr>'
+      + list.map(m => `<tr><td>${esc(m.team)}</td><td>${esc(m.call)}, ${esc(m.situation)}</td><td class="n">${m.far} of ${m.uses}</td><td class="msg">${esc(m.explanation)}</td><td class="msg">${m.examples.map(example).join('<br>')}</td></tr>`).join('') + '</table>';
+    const patterns = (a.mismatches || []).filter(m => m.pattern), single = (a.mismatches || []).filter(m => !m.pattern);
+    if (patterns.length) html += '<div>Too often to be chance: the explanation or the bidding is probably wrong.</div>' + table(patterns);
+    if (single.length) html += `<details><summary>${single.length} more far off at least once: may be judgement, or a psych.</summary>${table(single)}</details>`;
+  }
+  // Absent in a report from before Cadabra looked at the alerts.
+  if ((a.alerts || []).length) {
+    const missing = a.unalertedBids || [];
+    html += '<h3>Artificial bids without an alert</h3><div>' + a.alerts.map(t => `${esc(t.team)} alerted ${t.alerted} of ${t.bids} bids`).join('; ') + '.</div>';
+    if (missing.length) html += `<details><summary>${missing.length} kinds of artificial bids were not alerted</summary><table><tr><th>Team</th><th>Bid</th><th>Hands</th><th>Explanation</th><th>Why it is artificial</th></tr>`
+      + missing.map(u => `<tr><td>${esc(u.team)}</td><td>${esc(u.call)} ${u.after ? 'after ' + esc(u.after) : 'as opening'}</td><td class="n">${u.times} of ${u.uses}</td><td class="msg">${esc(u.explanation || 'none')}</td>`
+        + `<td class="msg">${u.examples.map(e => `Board ${esc(e.board)} ${esc(e.room)}, ${esc(e.player)}: ${esc(e.hand)} (${esc(e.difference)})`).join('<br>')}</td></tr>`).join('') + '</table></details>';
+  }
   const room = r => !r ? '' : r.contract === 'Pass' ? 'Passed out' : `${esc(r.contract)} ${esc(r.declarer || '')} ${esc(r.result || '')}`;
   if ((a.swings || []).length) html += `<h3>Biggest swings (IMPs to ${esc(a.team1)})</h3><table><tr><th>Board</th><th>IMPs</th><th>Open</th><th>Closed</th><th>Findings</th></tr>`
     + a.swings.map(s => `<tr><td>${esc(s.board)}</td><td class="n">${sg(s.imps)}</td><td>${room(s.open)}</td><td>${room(s.closed)}</td><td class="msg">${s.findings.map(f => `${esc(f.team)} ${esc(f.room)}: [${esc(f.severity)}] ${esc(f.message)}`).join('<br>') || '-'}</td></tr>`).join('') + '</table>';
@@ -1188,6 +1243,10 @@ recallTour();
   setInterval(() => loadJobs().catch(() => {}), 2000);
   setInterval(() => loadRequests().catch(() => {}), 15000);
   loadSite().catch(() => {});
+  $('tourGo').addEventListener('click', makeTourReports);
+  $('tourPick').addEventListener('change', () => { $('tourRobots').innerHTML = ''; $('tourMsg').textContent = ''; });
+  loadTours().catch(() => {});
+  setInterval(() => loadTours().catch(() => {}), 15000);
   setInterval(() => loadSite().catch(() => {}), 15000);
   loadSharing().catch(() => {});
   setInterval(() => loadSharing().catch(() => {}), 15000);

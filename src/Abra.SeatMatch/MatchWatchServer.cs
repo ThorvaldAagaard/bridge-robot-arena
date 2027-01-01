@@ -392,14 +392,17 @@ namespace Abra.SeatMatch
         }
 
         /// <summary>
-        /// The card each team plays, shown under the team's name beside the build. Null = not named.
+        /// The card each team plays, shown under the team's name beside the build, and the card it reads its opponents
+        /// with, shown when the match has finished. Null = not named.
         /// </summary>
-        public void SetCards(string? home, string? away)
+        public void SetCards(string? home, string? away, string? homeReads = null, string? awayReads = null)
         {
             lock (_gate)
             {
                 _state.HomeCard = home;
                 _state.AwayCard = away;
+                _state.HomeReads = homeReads;
+                _state.AwayReads = awayReads;
                 Publish();
             }
         }
@@ -932,6 +935,9 @@ namespace Abra.SeatMatch
             /// <summary>The card each team plays (SetCards).</summary>
             public string? HomeCard { get; set; }
             public string? AwayCard { get; set; }
+            /// <summary>The card each team reads its opponents with (SetCards).</summary>
+            public string? HomeReads { get; set; }
+            public string? AwayReads { get; set; }
             public int BoardsTotal { get; set; }
             public int BoardsDone { get; set; }
             public int CarriedBoards { get; set; }

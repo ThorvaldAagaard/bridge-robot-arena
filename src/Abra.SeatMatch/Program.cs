@@ -339,7 +339,8 @@ namespace Abra.SeatMatch
             ShowLabels();
             // The card each team plays, under its name: the PBN header's "Plays", so what its requests carry. Not
             // SharedSystem, which is what the OPPONENTS are told: CardBot on CardBot-RL showed as BEN-21GF.
-            watch?.SetCards(PlaysCard(options.Home, options.Away), PlaysCard(options.Away, options.Home));
+            var (homeCards, awayCards) = (CardsNow(options.Home, options.Away), CardsNow(options.Away, options.Home));
+            watch?.SetCards(homeCards.Plays.Card, awayCards.Plays.Card, homeCards.Reads.Card, awayCards.Reads.Card);
             if (watch != null)
             {
                 string pace = opts.WatchPaceMs > 0 ? $", paced at {opts.WatchPaceMs}ms per decision" : "";
@@ -1143,7 +1144,7 @@ namespace Abra.SeatMatch
                 // Under each team's name, as a streamed match has them: read back from the PBN's header.
                 var homeCard = ResumedMatch.ReadCard(pbn!, "Home");
                 var awayCard = ResumedMatch.ReadCard(pbn!, "Away");
-                watch.SetCards(homeCard.Card, awayCard.Card);
+                watch.SetCards(homeCard.Card, awayCard.Card, homeCard.Reads, awayCard.Reads);
                 watch.SetBuilds(homeCard.Build, awayCard.Build);
                 watch.CarriedOver(match.Boards.Count, match.HomeImps, match.AwayImps, match.Boards);
                 watch.CarryClocks(ClockFileFor(pbn!));
@@ -1686,9 +1687,9 @@ namespace Abra.SeatMatch
                     Resolve(opponents.SharedSystem, "theirSystem", "system_{their}", own: false));
         }
 
-        /// <summary>The card <paramref name="team"/> plays, as its PBN header block names it (<see cref="CardsOf"/>).</summary>
-        private static string? PlaysCard(TeamSpec team, TeamSpec opponents)
-            => CardsOf(team, opponents, TeamRequests.GetValueOrDefault(team.Name)).Plays.Card;
+        /// <summary>The cards <paramref name="team"/> plays and reads with, as its PBN header block names them (<see cref="CardsOf"/>).</summary>
+        private static (TeamCard Plays, TeamCard Reads) CardsNow(TeamSpec team, TeamSpec opponents)
+            => CardsOf(team, opponents, TeamRequests.GetValueOrDefault(team.Name));
 
         /// <summary>
         /// How SeatMatch talks to a team, for the header. Every Seat Robot API kind is one wire format,

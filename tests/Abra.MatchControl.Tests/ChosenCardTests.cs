@@ -203,10 +203,10 @@ namespace Abra.MatchControl.Tests
         [Fact]
         public void A_card_Brill_has_no_model_of_is_read_with_the_engines_own_system()
         {
-            var args = TeamArguments.For("away", BbaSeat, Brill, "BBA-Sayc");
-            Assert.Equal("BBA-Sayc", ParamValue(args, "ourSystem"));
+            var args = TeamArguments.For("away", BbaSeat, Brill, "BBA-Natural");
+            Assert.Equal("BBA-Natural", ParamValue(args, "ourSystem"));
             Assert.Equal("BBA", Arg(args, "--away-system"));
-            Assert.Contains("Brill has no model of it", TeamArguments.Describe(BbaSeat, Brill, "BBA-Sayc", null));
+            Assert.Contains("Brill has no model of it", TeamArguments.Describe(BbaSeat, Brill, "BBA-Natural", null));
         }
 
         [Fact]

@@ -180,6 +180,26 @@ namespace Abra.MatchControl.Tests
             Assert.Equal(told, Sent("theirSystem", Added(reader), bridgePro, reads) ?? CardAlignment.For(Added(reader), bridgePro, null, reads).Told);
         }
 
+        /// <summary>Kinjal's card is close to Bridge Pro's, and the same cards are nearest to it, so it is read as Bridge Pro is.</summary>
+        [Theory]
+        [InlineData("RoboBridge", true, "LIA-21GF", "LIA-21GF", "BEN-21GF", "BBA-ZBridge")]
+        [InlineData("BEN", false, "BBA-21GF", "BEN-21GF", "GIB-BBO", "BBA-21GF")]
+        public void Kinjal_is_read_as_Bridge_Pro_is(string reader, bool players, string told, params string[] lists)
+        {
+            var kinjal = Added("Kinjal", "Kinjal");
+            var reads = new EngineReads(lists, players);
+            Assert.Equal("Kinjal", kinjal.KnownAs);
+            Assert.Equal(told, Sent("theirSystem", Added(reader), kinjal, reads) ?? CardAlignment.For(Added(reader), kinjal, null, reads).Told);
+        }
+
+        /// <summary>Both are read as BBA, which signals UDCA, but signal standard themselves. Creole was told UDCA.</summary>
+        [Theory]
+        [InlineData("Bridge Pro", "STANDARD")]
+        [InlineData("Kinjal", "STANDARD")]
+        [InlineData("BBA", "UDCA")]
+        public void Creole_is_told_the_signals_they_give(string opponent, string carding) =>
+            Assert.Equal(carding, Sent("theirCarding", Added("Creole"), Added(opponent, opponent), ListsNothing));
+
         /// <summary>A robot that lists 21GF, the name Bridge Pro gives its own system, is told that.</summary>
         [Fact]
         public void Bridge_Pros_own_name_for_its_system_goes_first()
@@ -226,6 +246,65 @@ namespace Abra.MatchControl.Tests
                 Assert.Equal(nearest, CardAlignment.For(Added("Other"), cardbot, card, new(lists, false)).Told);
                 Assert.Equal(nearest, CardAlignment.For(Added("Other"), cardbot, card, new(lists, true)).Told);   // a Table Manager robot
                 Assert.Equal(system, CardAlignment.For(new EngineDef { Name = "Brill", Kind = "brill", Url = "http://b" }, cardbot, card, new(null, false)).Told);
+            }
+            finally
+            {
+                CardAlignment.Nearest = before;
+            }
+        }
+
+        /// <summary>A card no table knows is read by the system in its name; a chain or family that names a system wins over it.</summary>
+        [Theory]
+        [InlineData("NewRobot-21GF", "21GF")]
+        [InlineData("NewRobot-Sayc", "SAYC")]
+        [InlineData("NewRobot-PolishClub", "POLISH")]
+        [InlineData("New-Robot-Precision", "PRECISION")]
+        [InlineData("WBridge5-Sayc", "SEF")]
+        [InlineData("NewRobot-Natural", null)]
+        [InlineData("NewRobot", null)]
+        public void A_card_no_table_knows_goes_as_the_system_in_its_name(string card, string? generic)
+        {
+            var before = CardAlignment.Nearest;
+            try
+            {
+                CardAlignment.Nearest = _ => Array.Empty<string>();
+                string[] lists = { "GIB-BBO", "21GF", "SAYC", "ACOL", "SEF", "PRECISION", "POLISH" };
+                var (told, _, quality) = CardAlignment.Walk(card, n => CardAlignment.Listed(n, lists));
+                Assert.Equal(generic, told);
+                Assert.Equal(generic == null ? "none" : "generic", quality);
+            }
+            finally
+            {
+                CardAlignment.Nearest = before;
+            }
+        }
+
+        /// <summary>BridgeCup's server lists five systems of its own beside GIB-BBO: each is offered, and told as the nearest name a robot lists.</summary>
+        [Theory]
+        [InlineData("BridgeCup-21GF", "GIB-BBO")]
+        [InlineData("BridgeCup-PolishClub", "POLISH")]
+        [InlineData("BridgeCup-Precision", "PRECISION")]
+        [InlineData("BridgeCup-BenjiAcol", "ACOL")]
+        [InlineData("BridgeCup-Natural", "ACOL")]
+        public void BridgeCups_own_systems_are_offered_and_told_as_their_nearest_name(string card, string nearest)
+        {
+            var bridgeCup = Added("BridgeCup", "BridgeCup");
+            var cards = new EngineCards();
+            cards.Learn(bridgeCup, EngineCards.ReadAnswer(
+                "{\"playsSystems\":[\"GIB-BBO\",\"BridgeCup-21GF\",\"BridgeCup-PolishClub\",\"BridgeCup-Precision\",\"BridgeCup-BenjiAcol\",\"BridgeCup-Natural\"],\"defaults\":{\"ourSystem\":\"GIB-BBO\"}}")!);
+            Assert.Null(cards.CardError(bridgeCup, card));
+            Assert.Equal("GIB-BBO", cards.For(bridgeCup).Default);
+
+            string systems = Path.Combine(AppContext.BaseDirectory, "Systems");
+            Assert.EndsWith(Path.Combine("BridgeCup-Native", "carding.json"), SeatApi.SeatApiCardFiles.CardingPath(systems, card));
+            var chains = SeatApi.SeatApiCardFiles.NearestChains(systems);
+            var before = CardAlignment.Nearest;
+            try
+            {
+                CardAlignment.Nearest = c => chains.TryGetValue(c, out var chain) ? chain : Array.Empty<string>();
+                string[] lists = { "GIB-BBO", "POLISH", "PRECISION", "ACOL" };
+                Assert.Equal(nearest, CardAlignment.For(Added("Other"), bridgeCup, card, new(lists, false)).Told);
+                Assert.Equal(nearest, SeatApi.SeatApiCardNames.AdvertisedOrFamily(card, lists));
             }
             finally
             {

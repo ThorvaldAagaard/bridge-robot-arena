@@ -39,12 +39,14 @@ namespace Cadabra
             var split = SplitOf(studies, solved);
             var confidence = ConfidenceOf(match.Boards.Select(b => b.Imps).ToList());
             var leads = LeadsOf(match, solved);
+            var (described, mismatches) = Descriptions.Check(match);
+            var (alerts, unalerted) = Alerts.Check(new[] { (match, (string?)null) });
             return new Report(ReportVersion, "Cadabra " + Abra.Shared.AbraInfo.Version, utc, match.Team1, match.Team2, match.Boards.Count,
                 confidence, split, ContractsOf(match.Boards), new[] { FiguresOf(match, match.Team1, solved), FiguresOf(match, match.Team2, solved) },
-                InsightsOf(match, split, confidence, findings), BlundersOf(match, solved), leads,
+                InsightsOf(match, split, confidence, findings, mismatches), BlundersOf(match, solved), leads,
                 match.Boards.Where(b => b.Imps != 0).OrderByDescending(b => Math.Abs(b.Imps)).Take(SwingsShown)
                     .Select(b => new Swing(b.Number, b.Imps, ResultOf(b.Open), ResultOf(b.Closed), findings.Where(f => f.Board == b.Number).ToList())).ToList(),
-                findings);
+                findings, described, mismatches, alerts, unalerted);
         }
 
         // ------------------------------------------------------------------ Calculate
@@ -189,7 +191,7 @@ namespace Cadabra
         private static string Count(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
         private static string CardText(string card) => (card[0] switch { 'S' => "♠", 'H' => "♥", 'D' => "♦", _ => "♣" }) + (card[1] == 'T' ? "10" : card[1].ToString());
 
-        private static List<Insight> InsightsOf(Match match, Split split, Confidence? sure, List<Finding> findings)
+        private static List<Insight> InsightsOf(Match match, Split split, Confidence? sure, List<Finding> findings, IReadOnlyList<Mismatch> mismatches)
         {
             var list = new List<Insight>();
             static string N(double x) => x.ToString("0.0", CultureInfo.InvariantCulture);
@@ -208,6 +210,9 @@ namespace Cadabra
             foreach (string team in new[] { match.Team1, match.Team2 }.Distinct())
                 if (findings.Where(f => f.Team == team && f.Imps >= 5).MaxBy(f => f.Imps) is { } worst)
                     list.Add(new Insight($"{team}'s most expensive moment: board {worst.Board}{(worst.Room == "Both" ? "" : $", {worst.Room} room")}.", worst.Kind == "bidding" ? worst.Message + "." : $"{worst.Message}: {Count(worst.Imps, "IMP")}."));
+            foreach (var m in mismatches.Where(m => m.Pattern).GroupBy(m => m.Team).Select(g => g.First()))
+                list.Add(new Insight($"{m.Team}'s {m.Call} ({m.Situation}) is often not what its explanation says.",
+                    $"The hand was far from \"{m.Limits}\" {m.Far} of {m.Uses} times."));
             return list;
         }
 

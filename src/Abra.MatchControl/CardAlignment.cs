@@ -44,13 +44,15 @@ namespace Abra.MatchControl
         /// </summary>
         public static Func<string, IReadOnlyList<string>> Nearest { get; set; } = _ => Array.Empty<string>();
 
-        /// <summary>The names to try for a card, in order: the card, its nearest chain, then its generic family.</summary>
+        /// <summary>The names to try for a card, in order: the card, its nearest chain, its generic family, then the system in its name.</summary>
         public static List<string> PathOf(string card)
         {
             var path = new List<string> { card };
             foreach (var step in Nearest(SeatApiCardNames.CardOrSelf(card)))
                 if (!path.Contains(step, StringComparer.OrdinalIgnoreCase)) path.Add(step);
             if (SeatApiCardNames.Family(card) is { } family && !path.Contains(family, StringComparer.OrdinalIgnoreCase)) path.Add(family);
+            // A card no table knows yet (a robot's new system) still says its system in its name: BridgeCup-21GF is a 2/1.
+            if (!path.Any(SeatApiCardNames.GenericSystems.Contains) && SeatApiCardNames.GenericByName(card) is { } generic) path.Add(generic);
             return path;
         }
 

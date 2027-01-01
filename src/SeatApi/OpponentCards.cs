@@ -128,6 +128,12 @@ namespace SeatApi
         /// <summary>Creole's theirCarding: UDCA where the opponent's carding.json says low encourages (Brill, BBA, PowerShark).</summary>
         public static string CreoleReadCarding(string opponent) => opponent is "Brill" or "BBA" or "PowerShark" ? "UDCA" : "STANDARD";
 
+        /// <summary>
+        /// By the engine's own name first: Bridge Pro and Kinjal are read as BBA elsewhere (readAs), but both state standard signals
+        /// (high encourages, high-low even) in their GET /carding.
+        /// </summary>
+        public static string CreoleReadCarding(string name, string robot) => name is "BridgePro" or "Kinjal" ? "STANDARD" : CreoleReadCarding(robot);
+
         /// <summary>The system RoboBridge plays: its own card.</summary>
         public const string RoboBridgeOwnSystem = "Robo-Sayc";   // "RoboBridge" before build 2026-12-11
 
@@ -174,7 +180,7 @@ namespace SeatApi
             "CardBot" => "CardBot-RL",
             // Bridge Pro plays 21GF, which RoboBridge does not list. Of the cards it lists, Lia's is the nearest to Bridge Pro's own
             // (40 of 210 settings differ; BBA-ZBridge 44, BEN-21GF 47): 1NT semi-forcing, Bergen, Multi-Landy, RKC 1430 (2026-12-27).
-            "BridgePro" => "LIA-21GF",
+            "BridgePro" or "Kinjal" => "LIA-21GF",   // the nearest to Kinjal's card too (v1.1, 2027-01-01: 37 settings differ, BBA-ZBridge 43, BEN-21GF 49)
             // Stark-AlphaBridge (2026-12-29) and Muppet bid BRL-StrongPass's strong pass.
             "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
             // BridgeDuo's own system (1H shows spades, 1S hearts, 1C and 1NT are artificial) is like no card (2026-12-30).
@@ -219,7 +225,7 @@ namespace SeatApi
             // systems.conf, and its readAs GIB would give GIB 6.2's card.
             "OpenBridge" => "GIB-BBO",
             "Sid" => "GIB-BBO",         // likewise: it plays GIB-BBO
-            "BridgeCup" => "GIB-BBO",   // likewise: GIB-BBO is the only card it plays
+            "BridgeCup" => "GIB-BBO",   // likewise: GIB-BBO is its default; its other cards are chosen per match
             "Redoublet" => "GIB-BBO",   // likewise (2026-12-17): its authors' card is GIB-BBO without 22 settings
             "BBAZBridge" => "BBA-ZBridge",
             "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" or "BridgeDuo" => null,

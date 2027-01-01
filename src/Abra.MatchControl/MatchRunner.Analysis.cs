@@ -119,7 +119,7 @@ namespace Abra.MatchControl
 
                 await PublishAnalysisAsync(job, "done", new JsonObject
                 {
-                    ["analysis"] = doc,
+                    ["analysis"] = ForLivePage(doc),
                     ["pbnText"] = played,
                 }, stoppingToken).ConfigureAwait(false);
             }
@@ -153,6 +153,20 @@ namespace Abra.MatchControl
                 _ = PublishAnalysisAsync(copy, "failed", null, CancellationToken.None);
             }
             return true;
+        }
+
+        /// <summary>
+        /// The report without what it says about a robot's explanations and alerts: whether the explanation or the bid is wrong
+        /// cannot be known, so that is for Match Control and the robot's author. The live page's data is as public as the page.
+        /// </summary>
+        internal static JsonNode? ForLivePage(JsonNode? report)
+        {
+            if (report?.DeepClone() is not JsonObject open) return report;
+            foreach (string name in new[] { "mismatches", "alerts", "unalertedBids" }) open.Remove(name);
+            if (open["insights"] is JsonArray insights)
+                foreach (var told in insights.Where(i => ((string?)i?["headline"])?.Contains("is often not what its explanation says", StringComparison.Ordinal) == true).ToList())
+                    insights.Remove(told);
+            return open;
         }
 
         /// <summary>

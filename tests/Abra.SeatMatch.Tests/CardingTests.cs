@@ -33,6 +33,22 @@ namespace Abra.SeatMatch.Tests
             Assert.Equal("CardBot-RL", Program.CardsOf(CardBot, Brill, new[] { (CardBot.BaseUrl, request) }).Plays.Card);
         }
 
+        /// <summary>The finish screen of a past match has the cards from its PBN's header, as TeamBlock writes it.</summary>
+        [Fact]
+        public void The_cards_played_and_read_come_back_from_the_match_file()
+        {
+            var lia = Brill with { Name = "Lia of two words", SharedSystem = "LIA-21GF", ExtraQueryParams = new[] { "system_{their}=Natural" } };
+            string file = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllLines(file, Program.TeamBlock("Home", CardBot, lia, "1.0", Array.Empty<string>(), null, "LIA-21GF")
+                    .Concat(Program.TeamBlock("Away", lia, CardBot, null, Array.Empty<string>(), null, "CardBot-RL")).Append("[Event \"x\"]"));
+                Assert.Equal(("CardBot-RL", "1.0", "LIA-21GF"), ResumedMatch.ReadCard(file, "Home"));
+                Assert.Equal(("LIA-21GF", null, "Natural"), ResumedMatch.ReadCard(file, "Away"));   // sent in its own way, and not the card they play
+            }
+            finally { File.Delete(file); }
+        }
+
         [Fact]
         public void The_opponents_are_told_the_carding_it_leads_by()
         {

@@ -207,14 +207,14 @@ namespace Abra.SeatMatch
         }
 
         /// <summary>
-        /// The card and the build the PBN's header gives <paramref name="side"/> ("Home" or "Away"): the
-        /// <c>Plays:</c> and <c>Build:</c> lines of its block (Program.TeamBlock), without the parameter the card was
+        /// The card, the build and the card it reads its opponents with that the PBN's header gives <paramref name="side"/>
+        /// ("Home" or "Away"): the <c>Plays:</c>, <c>Build:</c> and <c>Reads:</c> lines of its block (Program.TeamBlock), without the parameter the card was
         /// sent as. Null for what the header does not say (a match from before the block, a Table Manager team's build).
         /// </summary>
-        public static (string? Card, string? Build) ReadCard(string path, string side)
+        public static (string? Card, string? Build, string? Reads) ReadCard(string path, string side)
         {
             bool inBlock = false;
-            string? card = null, build = null;
+            string? card = null, build = null, reads = null;
             foreach (string line in File.ReadLines(path))
             {
                 if (line.StartsWith("[Event ", StringComparison.Ordinal)) break;
@@ -224,8 +224,11 @@ namespace Abra.SeatMatch
                     if (m.Groups[1].Value == "Plays") card ??= SeatApi.SeatApiCardNames.CardOrSelf(m.Groups[2].Value);
                     else if (m.Groups[2].Value != "not reported") build ??= m.Groups[2].Value;
                 }
+                // "Lia as LIA-21GF -- the card they play": a card's name has no spaces, a robot's may have.
+                else if (inBlock && Regex.Match(line, @"^%\s+Reads:\s+.*? as (\S+)(?: \(sent as .*?\))?(?: -- .*)?\s*$") is { Success: true } r)
+                    reads ??= r.Groups[1].Value;
             }
-            return (card, build);
+            return (card, build, reads);
         }
 
         private static CarriedRoom RoomOf(RoomRecord room)

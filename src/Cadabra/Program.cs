@@ -4,8 +4,9 @@ using Cadabra;
 
 // Cadabra: calculate, analyse, diagnose -- for ABRA. Stateless: a match comes in as a PBN, a report goes out as JSON.
 //   POST /api/analyse   the PBN text of a teams match (two records a board, told apart by [Room]) -> the report (Report.cs)
+//   POST /api/analyse-tournament   its matches as JSON (Tournament.cs) -> a report for each robot
 //   GET  /              what this is, and its version
-const int MaxBytes = 32 * 1024 * 1024, MaxBoards = 3000;
+const int MaxBytes = 32 * 1024 * 1024, MaxBoards = 3000, MaxTournamentBytes = 512 * 1024 * 1024;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = MaxBytes);
@@ -31,4 +32,11 @@ app.MapPost("/api/analyse", async (HttpRequest request, IDoubleDummy solver, Can
     try { return Results.Json(await Task.Run(() => Analyst.Analyse(match, solver, DateTime.UtcNow, ct), ct)); }
     finally { oneAtATime.Release(); }
 });
+app.MapPost("/api/analyse-tournament", async (TournamentRequest asked, CancellationToken ct) =>
+{
+    if (asked.Matches is not { Count: > 0 }) return Results.Text("There is no match in it.", statusCode: 422);
+    await oneAtATime.WaitAsync(ct);
+    try { return Results.Json(await Task.Run(() => TournamentAnalyst.Analyse(asked, DateTime.UtcNow, ct), ct)); }
+    finally { oneAtATime.Release(); }
+}).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxTournamentBytes));
 app.Run();

@@ -28,6 +28,8 @@ namespace Abra.MatchControl
             new("BBAZBridge", "BBA", "bba"),
             // It names its system 21GF: BBA's 2/1 with changes of its own.
             new("BridgePro", "BBA"),
+            // By the same author; its card is four settings off Bridge Pro's (v1.1).
+            new("Kinjal", "BBA"),
             new("RoboBridge", null, "robobridge"),
             // These do not list the systems they read, or only under names of their own.
             new("Pidgin", null, "pidgin"), new("Creole", null, "creole"),

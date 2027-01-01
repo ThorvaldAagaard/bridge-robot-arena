@@ -1,0 +1,69 @@
+{
+  "system": "BridgeCup-Native",
+  "robots": [],
+  "cards": ["BridgeCup-21GF", "BridgeCup-PolishClub", "BridgeCup-Precision", "BridgeCup-BenjiAcol", "BridgeCup-Natural"],
+  "nearest": {
+    "BridgeCup-21GF": ["GIB-BBO", "21GF"],
+    "BridgeCup-PolishClub": ["POLISH"],
+    "BridgeCup-Precision": ["PRECISION"],
+    "BridgeCup-BenjiAcol": ["ACOL"],
+    "BridgeCup-Natural": ["ACOL"]
+  },
+  "source": "The robot's own description, 2027-01-01: the carding of its five systems of its own. On GIB-BBO it cards differently",
+  "leads": {
+    "suit": {
+      "fromAK": "king",
+      "touchingHonours": "top",
+      "fromDoubleton": "top",
+      "fromThreeSmall": "middle",
+      "length": "secondFourth",
+      "secondFromNothing": true,
+      "fromFourSmall": "second",
+      "fromFiveSmall": "second",
+      "fromHxx": "lowest"
+    },
+    "notrump": {
+      "touchingHonours": "top",
+      "fromAK": "ace",
+      "fromDoubleton": "top",
+      "fromThreeSmall": "middle",
+      "length": "secondFourth",
+      "secondFromNothing": true,
+      "fromFourSmall": "second",
+      "fromFiveSmall": "second",
+      "fromHxx": "lowest"
+    },
+    "laterLengthFrom": "none"
+  },
+  "signals": {
+    "onPartnersLead": { "suit": "count", "notrump": "attitude" },
+    "onDeclarersLead": { "suit": "count", "notrump": "count" },
+    "discards": { "suit": "count", "notrump": "count" },
+    "oddEvenDiscards": { "suit": false, "notrump": false },
+    "attitude": "lowEncourages",
+    "count": "highLowOdd",
+    "countInTrumps": true,
+    "countWhenDummyWins": false,
+    "discourageForRuff": false,
+    "trumpSignal": "none",
+    "trumpSuitPreference": false,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": false,
+    "smithEcho": { "suit": false, "notrump": false },
+    "fosterEcho": { "suit": false, "notrump": false },
+    "evenCountCard": "secondHighest",
+    "suitPreference": "highForHigher",
+    "aceAttitudeKingCount": true
+  },
+  "reads": {
+    "honourLeads": true,
+    "lengthLeads": true,
+    "attitude": true,
+    "count": true
+  },
+  "notes": [
+    "Its GET /carding adds: the king from AK at any length, a bare AK included; against notrump, three cards with two honours (KQx, QJx, JTx) are led by length, not from the top.",
+    "Not expressible here (its GET /carding): against notrump the king from AKQ, KQJ, AKJT, AKJxx, KQT9 and KQTxx asks for an unblock or count (the ace from other AK, the queen from other KQ); the queen from KQ also asks for attitude against a suit; a first count discard from a suit already followed to shows the remaining length; suit-preference discards on a void in tricks 1-5.",
+    "suitPreferenceWhenGivingRuff is false although its GET /carding says true: its author said of the engine (2026-12-28) that suit preference starts only when partner is provably void, not on the return of an inferred singleton. One setting covers both cases, and read as true its lowest card would be taken as a request for the lower suit."
+  ]
+}

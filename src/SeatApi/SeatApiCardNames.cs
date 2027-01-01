@@ -150,11 +150,31 @@ namespace SeatApi
             // Its two team cards, by the card its server gives for each.
             ["CardBot-GIB-Team"] = "GIB-BBO",
             ["CardBot-21GF-Team"] = "Brill-21GF",
+            // BridgeCup's five systems (2027-01-01; its default is GIB-BBO): its GET /cc answers GIB-BBO's card for BridgeCup-21GF,
+            // and the others each by its system (BenjiAcol and Natural: a 12-14 1NT, BBA's Acol type).
+            ["BridgeCup-21GF"] = "GIB-BBO",
+            ["BridgeCup-PolishClub"] = "POLISH",
+            ["BridgeCup-Precision"] = "PRECISION",
+            ["BridgeCup-BenjiAcol"] = "ACOL",
+            ["BridgeCup-Natural"] = "ACOL",
         };
 
         /// <summary>The generic system of a card name or alias (<c>LIA-21GF</c> -> <c>21GF</c>); null when it has none.</summary>
         public static string? Family(string? name)
             => name != null && Families.TryGetValue(CardOrSelf(name), out var family) ? family : null;
+
+        /// <summary>
+        /// The generic system a card named <c>&lt;Robot&gt;-&lt;System&gt;</c> says it is (<c>BridgeCup-21GF</c> -> <c>21GF</c>), for a card
+        /// no table of ours knows yet; null when the name does not end in a system. A last resort: <see cref="Family"/>
+        /// and the card's nearest chain come first, since a name can mislead (WBridge5-Sayc plays SEF).
+        /// </summary>
+        public static string? GenericByName(string? name)
+        {
+            int dash = name?.LastIndexOf('-') ?? -1;
+            if (dash <= 0) return null;
+            string system = name![(dash + 1)..].Trim().ToUpperInvariant();
+            return system == "POLISHCLUB" ? "POLISH" : GenericSystems.Contains(system) ? system : null;
+        }
 
         /// <summary>
         /// What to send a server for <paramref name="name"/>: the name in the server's spelling

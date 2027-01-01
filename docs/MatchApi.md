@@ -110,6 +110,10 @@ one that was stopped. `POST /api/matches/{id}/cancel` stops a match, or takes it
 
 A round robin started in Match Control is at `GET /api/events/{id}`, with its standings and all its matches.
 
+`GET /api/tournaments` lists the tournaments with a finished match, each with a `key`. `GET /api/tournaments/report?key=...` is a report
+for every robot in it as JSON, `/api/tournaments/robot?key=...&robot=...` one robot's page, and `/api/tournaments/robots.zip?key=...` all
+the pages.
+
 The PBN file is at `GET /api/matches/{id}/files/{pbn}`, where `pbn` is the match's own field of that name.
 
 ## Be told instead of asking

@@ -6,7 +6,9 @@ namespace Cadabra
     public sealed record Report(
         int Version, string GeneratedBy, DateTime GeneratedUtc, string Team1, string Team2, int Boards,
         Confidence? Confidence, Split Split, Contracts Contracts, IReadOnlyList<TeamFigures> Teams, IReadOnlyList<Insight> Insights,
-        IReadOnlyList<Blunders> Blunders, IReadOnlyList<Leads> Leads, IReadOnlyList<Swing> Swings, IReadOnlyList<Finding> Findings);
+        IReadOnlyList<Blunders> Blunders, IReadOnlyList<Leads> Leads, IReadOnlyList<Swing> Swings, IReadOnlyList<Finding> Findings,
+        IReadOnlyList<DescribedCalls> DescribedCalls, IReadOnlyList<Mismatch> Mismatches,
+        IReadOnlyList<TeamAlerts>? Alerts = null, IReadOnlyList<UnalertedBid>? UnalertedBids = null);
 
     /// <summary>How sure the result is: IMPs a board, give or take <paramref name="Margin95"/> (95%).</summary>
     public sealed record Confidence(double ImpsPerBoard, double Margin95, bool Decided, int? BoardsNeeded);
@@ -42,4 +44,29 @@ namespace Cadabra
 
     /// <summary>One decision (or the two auctions, <paramref name="Room"/> "Both") that differed from the best possible double dummy; a fact about all four hands, not a verdict.</summary>
     public sealed record Finding(string Board, string Room, string Team, string Kind, string Severity, string Message, int Tricks, int Imps);
+
+    /// <summary>
+    /// One team's calls against their own explanations. <paramref name="Checked"/> = the explanation states points or suit lengths
+    /// that can be read; of those, <paramref name="Near"/> were up to 2 points or 1 card outside, <paramref name="Far"/> more.
+    /// </summary>
+    public sealed record DescribedCalls(string Team, int Calls, int Explained, int Checked, int Within, int Near, int Far);
+
+    /// <summary>
+    /// A call whose hand was far from its explanation <paramref name="Far"/> of the <paramref name="Uses"/> hands it was made with.
+    /// <paramref name="Pattern"/>: too often to be chance, so the explanation or the bidding is probably wrong.
+    /// </summary>
+    public sealed record Mismatch(
+        string Team, string Situation, string Call, string Explanation, string Limits, int Far, int Uses, bool Pattern, IReadOnlyList<MismatchExample> Examples);
+    public sealed record MismatchExample(string Board, string Room, string Player, string Auction, string Hand, string Difference, string? Match = null);
+
+    /// <summary>One team's bids (not its passes and doubles), and how many of them it alerted.</summary>
+    public sealed record TeamAlerts(string Team, int Bids, int Alerted);
+
+    /// <summary>
+    /// An artificial bid without an alert: <paramref name="Call"/> after <paramref name="After"/> (the passes before the opening
+    /// left out), artificial with <paramref name="Times"/> of the <paramref name="Uses"/> hands it was made with unalerted.
+    /// <paramref name="Evidence"/>: "explanation" (the robot says so) or "hand". <paramref name="AlsoAlerted"/>: how often the robot did alert it.
+    /// </summary>
+    public sealed record UnalertedBid(
+        string Team, string Call, string After, string Evidence, string Explanation, int Times, int Uses, int AlsoAlerted, IReadOnlyList<MismatchExample> Examples);
 }

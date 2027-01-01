@@ -386,6 +386,7 @@
   .final-card .detail { font-size: 17px; color: var(--muted); margin-top: 8px; }
   .final-card .times { font-variant-numeric: tabular-nums; }
   .final-card .times .h { color: var(--home); font-weight: 600; } .final-card .times .a { color: var(--away); font-weight: 600; }
+  .final-card .cards a { color: inherit; } .final-card .cards .differs { color: var(--act); }
   .final-card button { margin-top: 24px; font: inherit; font-size: 20px; font-weight: 700; padding: 10px 26px; border-radius: 10px;
                        border: 0; background: var(--act); color: #1b1b1b; cursor: pointer; }
   .final-card button:hover { filter: brightness(1.1); }
@@ -1085,6 +1086,11 @@ function imps(x) { return String(+Number(x || 0).toFixed(2)); }
 // A team entered per card is named "Robot (Card)"; where the card is shown (under the header name) or the
 // team is told apart by its colour (the scoresheet), the robot's name alone reads better.
 function bareName(name, card) { return name && card && name.endsWith(` (${card})`) ? name.slice(0, -card.length - 3) : (name || ""); }
+// The card a team plays, linked to its convention card.
+function cardHtml(card) {
+  const cardPage = "{{CARD_PAGE_URL}}";   // the host's setting; empty = the name without a link
+  return !card ? "" : cardPage ? `<a href="${cardPage}?cards=${encodeURIComponent(card)}" target="_blank" rel="noopener">${esc(card)}</a>` : esc(card);
+}
 function totals(s) {
   return { home: (s.homeImps || 0) + (s.carryHome || 0), away: (s.awayImps || 0) + (s.carryAway || 0),
            carry: (s.carryHome || 0) !== 0 || (s.carryAway || 0) !== 0 };
@@ -1861,6 +1867,7 @@ function analysisHtml(s) {
     ["Declarer, tricks vs double dummy", x => signed(x.declarerVsDd)],
     ["Defence, tricks vs double dummy", x => signed(x.defenceVsDd)],
     ["Opening leads that cost nothing", x => { const l = lead(x.name); return l ? `${l.ddolar.toFixed(1)}%` : "&ndash;"; }],
+    ["Explained calls checked / far off", x => { const d = (a.describedCalls || []).find(c => c.team === x.name); return d && d.checked ? `${d.checked} / ${d.far}` : "&ndash;"; }],
   ] : [];
   const table = rows.length ? `<table><tr><th></th><th class="h">${esc(t[0].name)}</th><th class="a">${esc(t[1].name)}</th></tr>
     ${rows.map(([label, f]) => `<tr><td>${label}</td><td>${f(t[0])}</td><td>${f(t[1])}</td></tr>`).join("")}</table>` : "";
@@ -1893,6 +1900,15 @@ function finalHtml(s) {
   const f = s.resultFile;
   const download = downloadHtml(s);
   const path = f && f.path ? `<div class="path">${esc(f.path)}</div>` : "";
+  // The card each team played, and the one it read the other's calls with: marked where that is not the card the
+  // other played. A match without them (an old one) has no line.
+  const homeName = `<span class="h">${esc(bareName(s.home, s.homeCard))}</span>`, awayName = `<span class="a">${esc(bareName(s.away, s.awayCard))}</span>`;
+  const cardLine = [[homeName, s.homeCard, s.homeReads, awayName, s.awayCard], [awayName, s.awayCard, s.awayReads, homeName, s.homeCard]]
+    .filter(([, card]) => card).map(([name, card, reads, other, otherCard]) => {
+      const differs = reads && otherCard && reads.toLowerCase() !== otherCard.toLowerCase();
+      return `<div class="detail times cards">${name} plays ${cardHtml(card)}`
+        + (reads ? ` and reads ${other} as <span${differs ? ` class="differs" title="Not the card the other side plays: ${esc(otherCard)}"` : ""}>${cardHtml(reads)}</span>` : "") + `</div>`;
+    }).join("");
   // Each team's thinking time: the average a board (one side's seats, as the time control counts it) and
   // the match total. roomBoards counts each room's boards, so ms / roomBoards is per board per team.
   const perBoard = ms => { const sec = Math.round(ms / 1000 / s.roomBoards); return sec >= 60 ? durText(sec * 1000) : `${sec} s`; };
@@ -1908,7 +1924,7 @@ function finalHtml(s) {
     <div class="score">${score}</div>
     <div class="verdict">${verdict}</div>
     <div class="detail">${detail}</div>
-    ${times}${lost}${s.rows.some(r => r.open && r.open.handviewer) ? `<div class="hint">${s.duplicate ? "Click a result in the scoresheet to see the board, both tables side by side" : "Click a result in the scoresheet to see the board"}</div>` : ""}${download}${path}
+    ${cardLine}${times}${lost}${s.rows.some(r => r.open && r.open.handviewer) ? `<div class="hint">${s.duplicate ? "Click a result in the scoresheet to see the board, both tables side by side" : "Click a result in the scoresheet to see the board"}</div>` : ""}${download}${path}
     ${interrupted ? "" : analysisHtml(s)}
     ${standingsHtml(s)}${eventLinkHtml(s)}${nextLine ? `<div class="next">${esc(nextLine)}</div>` : ""}
     ${notice && s.host ? "" : pastButtonHtml(s)}
@@ -1967,12 +1983,10 @@ function render() {
   document.body.classList.toggle("idle", mode === "idle");
   document.getElementById("homeName").textContent = bareName(s.home, s.homeCard);
   document.getElementById("awayName").textContent = bareName(s.away, s.awayCard);
-  // The card each team plays, linked to its convention card.
   for (const [id, card] of [["homeCard", s.homeCard], ["awayCard", s.awayCard]]) {
     const el = document.getElementById(id);
     el.hidden = !card;
-    const cardPage = "{{CARD_PAGE_URL}}";   // the host's setting; empty = the name without a link
-    el.innerHTML = !card ? "" : cardPage ? `<a href="${cardPage}?cards=${encodeURIComponent(card)}" target="_blank" rel="noopener">${esc(card)}</a>` : esc(card);
+    el.innerHTML = cardHtml(card);
     el.title = card ? `Plays ${card} (its convention card)` : "";
   }
   for (const [id, build] of [["homeVer", s.homeBuild], ["awayVer", s.awayBuild]]) {
