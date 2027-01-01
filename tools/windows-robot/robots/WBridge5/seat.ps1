@@ -1,8 +1,9 @@
 # Starts one WBridge5 for one seat. Abra.TmSeatApi runs it, through start.ps1 or the Dockerfile:  seat.ps1 {port} {seat} <folder>
 #
-# WBridge5 reads how both sides play from WBRIDGE5.INI when it starts: Ns... is North-South, EO... is East-West. The files in
-# "cards" hold WBridge5's own system under Ns and an opponent's under EO. Abra.TmSeatApi starts WBridge5 again when it meets
-# another opponent, and says which in ABRA_OPPONENT; the file is then written for the side WBridge5 sits on this time.
+# WBridge5 reads how both sides play from WBRIDGE5.INI when it starts: Ns... is North-South, EO... is East-West, and so
+# are ...NS and ...EO (SignalNS, SignalEO: how the side signals and leads). The files in "cards" hold WBridge5's own system under
+# Ns and an opponent's under EO. Abra.TmSeatApi starts WBridge5 again when it meets another opponent, and says which in
+# ABRA_OPPONENT; the file is then written for the side WBridge5 sits on this time.
 param([Parameter(Mandatory)] [int]$Port, [Parameter(Mandatory)] [string]$Seat, [Parameter(Mandatory)] [string]$Folder)
 $ErrorActionPreference = 'Stop'
 $side = if ($Seat -match '^[NS]') { 'NS' } else { 'EW' }
@@ -23,13 +24,18 @@ try {
     if (-not $env:ABRA_OPPONENT -or -not (Test-Path -LiteralPath $card)) { $card = Join-Path $PSScriptRoot 'cards\WBridge5-GIB.INI' }
 
     $latin1 = [Text.Encoding]::GetEncoding(28591)
+    # A side's setting: NsMic / EoMic in [Ench], SignalNS / SignalEO in [WBR5]. "*" stands for the side, so the two kinds stay apart.
+    function Get-SideKey([string]$line) {
+        if ($line -match '^(ns|eo)([^=]+)=') { @{ Side = $Matches[1].ToLowerInvariant(); Name = "*$($Matches[2])".ToLowerInvariant() } }
+        elseif ($line -match '^([^=]+?)(ns|eo)=') { @{ Side = $Matches[2].ToLowerInvariant(); Name = "$($Matches[1])*".ToLowerInvariant() } }
+    }
     $values = @{}
     $lines = [IO.File]::ReadAllText($card, $latin1) -split "`r?`n"
-    foreach ($l in $lines) { if ($l -match '^(ns|eo)([^=]+)=(.*)$') { $values["$($Matches[1])|$($Matches[2])".ToLowerInvariant()] = $Matches[3] } }
+    foreach ($l in $lines) { if ($k = Get-SideKey $l) { $values["$($k.Side)|$($k.Name)"] = $l.Substring($l.IndexOf('=') + 1) } }
     $out = foreach ($l in $lines) {
         if ($env:ABRA_SCORING -and $l -match '^Agres=') { "Agres=$(if ($env:ABRA_SCORING -eq 'MP') { 1 } else { 0 })"; continue }   # matchpoints or IMPs
-        if ($side -eq 'EW' -and $l -match '^(ns|eo)([^=]+)=') {
-            $other = "$(if ($Matches[1] -eq 'ns') { 'eo' } else { 'ns' })|$($Matches[2])".ToLowerInvariant()
+        if ($side -eq 'EW' -and ($k = Get-SideKey $l)) {
+            $other = "$(if ($k.Side -eq 'ns') { 'eo' } else { 'ns' })|$($k.Name)"
             if ($values.ContainsKey($other)) { $l.Substring(0, $l.IndexOf('=') + 1) + $values[$other]; continue }
         }
         $l

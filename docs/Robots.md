@@ -150,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File robots\WBridge5\start.ps1 -Folder "C:\W
 | System | `WBridge5-Sayc`, its own |
 
 **The settings files.** WBridge5 reads how both sides play from `WBRIDGE5.INI`: the lines that begin with `Ns` are North-South's system, and
-those with `EO` East-West's. It has to know the opponents' system as well as its own. `robots\WBridge5\cards` holds a file for each robot
+those with `EO` East-West's. Lines that end in `NS` or `EO`, such as `SignalNS`, say how the side leads and signals. It has to know the opponents' system as well as its own. `robots\WBridge5\cards` holds a file for each robot
 it may meet, with WBridge5's system under `Ns` and the opponent's under `EO`. When it meets another opponent, WBridge5 is started again
 with the file for that robot, and with the two sides changed round in the room where it sits East-West.
 
@@ -371,7 +371,7 @@ powershell -ExecutionPolicy Bypass -File start-tm-robot.ps1 -Name "My robot" -Sy
 
 | Variable | What it is |
 |---|---|
-| `ABRA_OPPONENT` | The opponent's name, for example `GIB`. Empty until a match has begun |
+| `ABRA_OPPONENT` | The opponent's name, for example `GIB`. `GIB-BBO` is a robot ABRA knows only by that card: it bids like GIB, but may signal in another way. Empty until a match has begun |
 | `ABRA_SCORING` | `IMP` or `MP` |
 
 **Must somebody press Connect?** Shark Bridge, Q-Plus and Micro Bridge can only join a table from a window, where the seat and the port are

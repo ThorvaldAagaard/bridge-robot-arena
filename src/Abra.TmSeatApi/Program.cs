@@ -209,7 +209,9 @@ async Task<TableManagerSeatRobot> RobotFor(SeatQuery q)
                 + ": restarting the engines");
             robot.Dispose();
             // Engines inherit this process's environment when they are started, so these reach the launcher.
-            foreach (string owner in new[] { "ABRA", "BRILL" }) Environment.SetEnvironmentVariable(owner + "_OPPONENT", opponent.Length > 0 ? opponent : null);
+            Environment.SetEnvironmentVariable("ABRA_OPPONENT", opponent.Length > 0 ? opponent : null);
+            // Launchers from before ABRA know the card GIB-BBO only as the robot GIB.
+            Environment.SetEnvironmentVariable("BRILL_OPPONENT", opponent.Length == 0 ? null : opponent == SharedNames.GibCard ? "GIB" : opponent);
             foreach (string owner in new[] { "ABRA", "BRILL" }) Environment.SetEnvironmentVariable(owner + "_SCORING", scoring.Length > 0 ? scoring : null);
             if (cardEnv != null) Environment.SetEnvironmentVariable(cardEnv, cardValue);
             robot = NewRobot();
@@ -793,7 +795,14 @@ internal static class SharedNames
     /// <remarks>A robot read as another (BBA-ZBridge: BBAZBridge, read as BBA unless TM_UNALIASED) goes through
     /// <see cref="RobotOf"/>, as its player name would.</remarks>
     public static string? RobotForName(string name)
-        => Robots.TryGetValue(SeatApi.SeatApiCardNames.CardOrSelf(name), out var r) ? RobotOf(r) ?? r : null;
+        => !Robots.TryGetValue(SeatApi.SeatApiCardNames.CardOrSelf(name), out var r) ? null
+            : SeatApi.SeatApiCardNames.CardOrSelf(name).Equals(GibCard, StringComparison.OrdinalIgnoreCase) ? GibCard : RobotOf(r) ?? r;
+
+    /// <summary>
+    /// Many robots bid by this card, and they signal in different ways. So it is not the robot GIB, whose carding (GIB 6.2's) is
+    /// count only. The launchers have no file of this name: they read the bidding as GIB's and take no signals for granted.
+    /// </summary>
+    public const string GibCard = "GIB-BBO";
 
     /// <summary>Every robot the round robin knows, in its spelling.</summary>
     private static readonly string[] Known =
