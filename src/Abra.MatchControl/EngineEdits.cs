@@ -16,6 +16,7 @@ namespace Abra.MatchControl
     /// <c>"maxMatches"</c>; 0 = any number.</item>
     /// <item><see cref="Owners"/>: who runs the robot and where to mail them, replacing the line's <c>"owner"</c> and
     /// <c>"ownerEmail"</c>; no address = nobody is mailed.</item>
+    /// <item><see cref="Cards"/>: what it plays, what its opponents are told, and extra parameters, replacing the line's.</item>
     /// </list>
     /// </summary>
     public sealed class EngineEdits
@@ -25,6 +26,8 @@ namespace Abra.MatchControl
         public Dictionary<string, string> Hours { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> MatchesAtOnce { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, RobotOwner> Owners { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, RobotCards> Cards { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         private static readonly object Gate = new();
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -42,6 +45,7 @@ namespace Abra.MatchControl
                 e.Hours = new Dictionary<string, string>(e.Hours ?? new(), StringComparer.OrdinalIgnoreCase);
                 e.MatchesAtOnce = new Dictionary<string, int>(e.MatchesAtOnce ?? new(), StringComparer.OrdinalIgnoreCase);
                 e.Owners = new Dictionary<string, RobotOwner>(e.Owners ?? new(), StringComparer.OrdinalIgnoreCase);
+                e.Cards = new Dictionary<string, RobotCards>(e.Cards ?? new(), StringComparer.OrdinalIgnoreCase);
                 e.Removed ??= new();
                 e.Added ??= new();
                 return e;
@@ -70,6 +74,7 @@ namespace Abra.MatchControl
             Hours.Remove(name);
             MatchesAtOnce.Remove(name);
             Owners.Remove(name);
+            Cards.Remove(name);
         }
 
         public bool IsAdded(string name) => Added.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -105,14 +110,28 @@ namespace Abra.MatchControl
         public override string ToString() => Email.Length == 0 ? Name : Name.Length == 0 ? Email : $"{Name} <{Email}>";
     }
 
+    /// <summary>The cards set for a robot on the page Robots (<see cref="EngineDef.Plays"/>, <see cref="EngineDef.ToldAs"/>, <see cref="EngineDef.Params"/>).</summary>
+    public sealed record RobotCards(string? Plays = null, string? ToldAs = null, Dictionary<string, string>? Params = null)
+    {
+        /// <summary>As typed: <c>name=value</c>, several with spaces or &amp; between. Throws with what to write when it is something else.</summary>
+        public static Dictionary<string, string> ReadParams(string typed)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string part in typed.Split(new[] { ' ', '&', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0 || part.Length > 200 || !part[..eq].All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '{' or '}'))
+                    throw new ArgumentException($"\"{part}\" is not a parameter. Write for example: samples=20");
+                result[part[..eq]] = part[(eq + 1)..];
+            }
+            return result;
+        }
+    }
+
     /// <summary>A robot added on the Engines page: any Seat Robot API server. <paramref name="Says"/>: what it calls itself in GET /.</summary>
     public sealed record AddedRobot(string Name, string System, string Url, string? ClosedUrl = null, string? TokenEnv = null, string? BackupUrl = null, string? Says = null)
     {
         public EngineDef ToEngine()
-        {
-            var known = KnownRobots.Find(Name, Says, Url);
-            return new() { Name = Name, Kind = "seatapi", System = System, Url = Url, ClosedUrl = ClosedUrl, TokenEnv = TokenEnv, BackupUrl = BackupUrl,
-                           KnownAs = known?.Name, KnownCard = known?.Plays, DescribedBy = known?.Card, ReadAs = known?.ReadAs, Reads = known?.Reads ?? "none" };
-        }
+            => new() { Name = Name, Kind = "seatapi", System = System, Url = Url, ClosedUrl = ClosedUrl, TokenEnv = TokenEnv, BackupUrl = BackupUrl };
     }
 }

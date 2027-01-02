@@ -38,6 +38,9 @@ namespace Abra.MatchControl
         /// parallel pool without waiting for the streamed lane. The Accept dialog prefills its checkbox with it.
         /// </summary>
         public bool Stream { get; set; } = true;
+        /// <summary>What the requester chose that the home robot is told about the away robot's card ("-" = nothing), and the other way; null = not asked.</summary>
+        public string? HomeReads { get; set; }
+        public string? AwayReads { get; set; }
         /// <summary>
         /// One table against a field: Away sits South and Home in the other three seats, on every board of the uploaded
         /// field file, and the table is scored against the field's results. Null or false = a team match.
@@ -124,6 +127,8 @@ namespace Abra.MatchControl
                     // The system each card is bid with (GIB-BBO -> BBOGib): the form matches a field file's [BiddingSystem] with it.
                     cardSystems = c.Cards.ToDictionary(card => card, card => SeatApi.SeatApiSystems.SystemFor(card) ?? card),
                     reads = e.OfferedToVisitors ? ReadsFor(e, offered, cards) : null,
+                    // What a visitor may choose from when it does not know the other robot's card.
+                    readsSystems = e.OfferedToVisitors ? cards.ReadsOf(e).ReadsSystems : null,
                 };
             });
             // Posted at start-up and then only when it changed. The live host keeps the list in its data folder,
@@ -136,13 +141,12 @@ namespace Abra.MatchControl
             _engines.Sent(payload);
         }
 
-        /// <summary>One reading as the request form shows it: how good, and the name or robot the reader goes by.</summary>
-        public sealed record CardReadView(string Quality, string? Told, string? Robot);
+        /// <summary>One reading as the request form shows it: how good, the name the reader is told, and whether the visitor is asked about it.</summary>
+        public sealed record CardReadView(string Quality, string? Told, bool Asks, string? Suggest = null);
 
         /// <summary>
         /// How <paramref name="reader"/> reads every other offered robot on each of its cards: opponent -> card
-        /// -> reading. The request form shows the two directions of the chosen pairing before it is sent. A
-        /// default card is read as a match plays it (no chosen card, so a robot-keyed table decides).
+        /// -> reading. The request form shows the two directions of the chosen pairing before it is sent.
         /// </summary>
         public static Dictionary<string, Dictionary<string, CardReadView>> ReadsFor(EngineDef reader, IEnumerable<EngineDef> opponents, EngineCards cards)
         {
@@ -155,7 +159,7 @@ namespace Abra.MatchControl
                 foreach (var card in cards.For(opponent).Cards)
                 {
                     var r = CardAlignment.For(reader, opponent, TeamArguments.Chosen(opponent, card), reads);
-                    byCard[card] = new CardReadView(r.Quality, r.Told, r.Robot);
+                    byCard[card] = new CardReadView(r.Quality, r.Told, r.Asks, r.Suggest);
                 }
                 result[opponent.Name] = byCard;
             }

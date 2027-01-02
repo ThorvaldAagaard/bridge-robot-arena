@@ -28,16 +28,23 @@ namespace Abra.MatchControl.Tests
             Assert.Equal("unconfirmed", Quality(Team("R", told: "Brill", lists: false), brill));
             Assert.Equal("name", Quality(Team("R", told: "SAYC", byName: true), brill));
             Assert.Equal("name", Quality(Team("R", byName: true), Team("Pidgin", "PIDGIN:VIENNA") with { KnownAs = "Pidgin" }));
-            Assert.Equal("check", Quality(Team("R", byName: true), Team("BlueChip", "ACOL") with { KnownAs = "BlueChip-Sayc" }));
             Assert.Equal("different", Quality(Team("R", told: "SAYC", byName: true, prefers: true), brill));
-            Assert.Equal("different", Quality(Team("BBOBen", told: "Brill", lists: false) with { Assumes = "GIB-BBO", CannotBeTold = true }, brill));
-            Assert.Equal("exact", Quality(Team("BBOBen", lists: false) with { Assumes = "GIB-BBO", CannotBeTold = true }, Team("GIB")));
-            Assert.Equal("exact", Quality(Team("R", told: "MortyAINovel"), Team("Novel", "MortyAI") with { KnownAs = "MortyAINovel" }));
             Assert.Equal("exact", Quality(Team("R", told: "MortyAINovel"), Team("MortyAINovel", "MortyAI")));
             Assert.Equal("unconfirmed", Quality(Team("Creole", told: "own_name", lists: false) with { Assumes = "2/1" }, brill));
             Assert.Contains("reads them as Brill-21GF, its default", MatchCards.Judge(Team("R") with { Assumes = "Brill-21GF" }, Team("X", "SAYC")).System.Text);
             Assert.Equal("silent", Quality(Team("R", told: "Brill-21GF", error: "its server did not answer"), brill));
         }
+
+        /// <summary>A name that is not the card played is as good as the way it was found.</summary>
+        [Theory]
+        [InlineData("saved", "ACOL", "saved")]
+        [InlineData("nearest", "ACOL", "nearest")]
+        [InlineData("generic", "ACOL", "generic")]
+        [InlineData("exact", "ACOL", "exact")]     // what its opponents are told is set for the robot
+        [InlineData("saved", "SAYC", "different")]  // it was told another name than the one found
+        public void A_card_told_in_its_place_is_named_by_how_it_was_found(string found, string foundTold, string quality)
+            => Assert.Equal(quality, MatchCards.Judge(Team("R", told: "ACOL"), Team("New", "New-Natural"),
+                new CardReading("R", "New", "New-Natural", false, foundTold, found, "")).System.Quality);
 
         [Fact]
         public void SeatMatchs_line_is_found_among_its_other_output()

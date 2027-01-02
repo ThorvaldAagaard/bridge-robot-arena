@@ -7,16 +7,6 @@
     "Sid",
     "Sid-21GF"
   ],
-  "nearest": {
-    "Sid": [
-      "GIB-BBO",
-      "21GF"
-    ],
-    "Sid-21GF": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "source": "Sid's own GET /carding, 2026-12-23: no defensive signals and no fixed lead rule; its lead card carries no rank information, so a reader takes the suit only",
   "leads": {
     "suit": {

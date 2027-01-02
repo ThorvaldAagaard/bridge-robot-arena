@@ -108,12 +108,15 @@
   #analysis th.h { color: var(--home); } #analysis th.a { color: var(--away); }
   #analysis td.msg { font-size: 12px; color: var(--muted); }
   /* Edit and accept a live-page request: every setting of the match on one form (acceptDialog). */
-  dialog#acceptDlg { width: min(640px, 94vw); padding: 18px 20px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
-  dialog#acceptDlg::backdrop { background: rgba(0, 0, 0, .6); }
-  dialog#acceptDlg h2 { font-size: 17px; margin: 0 0 4px; }
-  dialog#acceptDlg .asked { padding: 6px 8px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
-  dialog#acceptDlg .fixed { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); }
-  dialog#acceptDlg .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  :is(dialog#acceptDlg, dialog.ask-cards) { width: min(640px, 94vw); padding: 18px 20px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; }
+  :is(dialog#acceptDlg, dialog.ask-cards)::backdrop { background: rgba(0, 0, 0, .6); }
+  :is(dialog#acceptDlg, dialog.ask-cards) h2 { font-size: 17px; margin: 0 0 4px; }
+  :is(dialog#acceptDlg, dialog.ask-cards) .asked { padding: 6px 8px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+  :is(dialog#acceptDlg, dialog.ask-cards) .fixed { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); }
+  :is(dialog#acceptDlg, dialog.ask-cards) .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  dialog.ask-cards .q-rows { max-height: 55vh; overflow: auto; }
+  dialog.ask-cards .q-row { display: grid; grid-template-columns: 1fr minmax(11em, 15em); gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  @media (max-width: 520px) { dialog.ask-cards .q-row { grid-template-columns: 1fr; gap: 4px; } }
   /* engines.html: one card per engine, on a page of its own, full width. */
   main.wide { grid-template-columns: 1fr; }
   .spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }

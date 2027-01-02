@@ -8,14 +8,6 @@
     "BBA-Sayc",
     "21GF"
   ],
-  "nearest": {
-    "BBA-21GF": [
-      "21GF"
-    ],
-    "BBA-Sayc": [
-      "SAYC"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

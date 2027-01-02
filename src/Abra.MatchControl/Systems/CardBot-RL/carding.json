@@ -6,12 +6,6 @@
   "cards": [
     "CardBot-RL"
   ],
-  "nearest": {
-    "CardBot-RL": [
-      "BEN-21GF",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

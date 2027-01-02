@@ -44,7 +44,7 @@ namespace Abra.SeatMatch
             // Each side is decided against what the other reads, which never changes with the other's own preference.
             var newHome = homeCaps == null ? home : await ApplyOneAsync(home, away, homeCaps, cancellationToken).ConfigureAwait(false);
             var newAway = awayCaps == null ? away : await ApplyOneAsync(away, home, awayCaps, cancellationToken).ConfigureAwait(false);
-            (newHome, newAway) = (ForgetOldCarding(newHome, homeCaps, away, newAway), ForgetOldCarding(newAway, awayCaps, home, newHome));
+            (newHome, newAway) = (ForgetOldCards(newHome, homeCaps, away, newAway), ForgetOldCards(newAway, awayCaps, home, newHome));
             foreach (var team in new[] { newHome, newAway })
             {
                 if (SessionFor(team.Name) is { } session) log.WriteLine($"  {team.Name} session: {session}");
@@ -55,12 +55,17 @@ namespace Abra.SeatMatch
         }
 
         /// <summary>
-        /// The opponents' server preferred another carding than its default card's, so <paramref name="team"/> is not told
-        /// the default's (<c>--*-reads-carding</c>) any more -- unless it asked for a carding itself.
+        /// The opponents' server preferred another system or carding than the ones <paramref name="team"/>'s were found for, and it was
+        /// used because this side lists it: it is then told that one, not the old -- unless it asked for a name itself.
         /// </summary>
-        internal static TeamSpec ForgetOldCarding(TeamSpec team, SeatApiCapabilities? caps, TeamSpec opponentsBefore, TeamSpec opponents)
-            => opponentsBefore.OwnCarding != null && opponents.OwnCarding == null && caps?.Preferred.ContainsKey("theirCarding") != true
-                ? team with { ReadsOpponentsAsCarding = null } : team;
+        internal static TeamSpec ForgetOldCards(TeamSpec team, SeatApiCapabilities? caps, TeamSpec opponentsBefore, TeamSpec opponents)
+        {
+            if (opponentsBefore.OurCarding != opponents.OurCarding && caps?.Preferred.ContainsKey("theirCarding") != true)
+                team = team with { ReadsOpponentsAsCarding = null };
+            if (opponentsBefore.SharedSystem != opponents.SharedSystem && caps?.Preferred.ContainsKey("theirSystem") != true)
+                team = team with { ReadsOpponentsAsSystem = null, ToldNothing = false };
+            return team;
+        }
 
         /// <summary>The team's server answered with a <c>preferred</c>: its capabilities; else null.</summary>
         private static async Task<SeatApiCapabilities?> PreferenceOfAsync(TeamSpec team, TeamSpec opponents, string eventName, CancellationToken ct)

@@ -12,22 +12,6 @@
     "BEN-UCBC",
     "Rusty"
   ],
-  "nearest": {
-    "BEN-21GF": [
-      "21GF"
-    ],
-    "BEN-SAYC": [
-      "SAYC"
-    ],
-    "BEN-UCBC": [
-      "BEN-21GF",
-      "21GF"
-    ],
-    "Rusty": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

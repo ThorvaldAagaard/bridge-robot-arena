@@ -71,6 +71,7 @@ Everything is in the folder `data`, beside `docker-compose.yml`. Copy that folde
 | In `data/match-control` | |
 |---|---|
 | `engines.json`, `engines.edits.json` | The robots, and what was changed or added on the page **Robots** |
+| `card-matches.json` | What a robot is told about a card it does not know, as answered on the pages |
 | `jobs.json`, `events.json` | The matches and the tournaments |
 | `matches/` | A folder for each match, with its PBN, log and analysis |
 | `tournament-reports/` | The robots' reports over a tournament. They are made again when needed |

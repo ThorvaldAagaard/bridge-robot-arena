@@ -64,8 +64,24 @@ namespace Abra.SeatMatch.Tests
             var team = CardBot with { SystemName = SeatApiSystems.SystemFor("BEN-21GF")! };
             var after = await SessionPreferences.ApplyOneAsync(team, Brill, Caps(("ourCarding", "BEN-21GF")), CancellationToken.None);
             Assert.Equal("BEN-21GF", after.OurCarding);
-            Assert.Null(SessionPreferences.ForgetOldCarding(Other, null, team, after).ReadsOpponentsAsCarding);
-            Assert.Equal("CardBot-RL", SessionPreferences.ForgetOldCarding(Other, null, team, team).ReadsOpponentsAsCarding);
+            Assert.Null(SessionPreferences.ForgetOldCards(Other, null, team, after).ReadsOpponentsAsCarding);
+            Assert.Equal("CardBot-RL", SessionPreferences.ForgetOldCards(Other, null, team, team).ReadsOpponentsAsCarding);
+        }
+
+        /// <summary>What a team is told was found for the card its opponents were entered with: another one is told by its own name.</summary>
+        [Fact]
+        public void What_it_is_told_goes_with_the_card_it_was_found_for()
+        {
+            var told = Other with { ReadsOpponentsAsSystem = "GIB-BBO" };
+            var nothing = Other with { ReadsOpponentsAsSystem = null, ToldNothing = true };
+            var another = CardBot with { SharedSystem = "SAYC" };
+            Assert.Equal("GIB-BBO", told.TheirSystemFor(CardBot));
+            Assert.Null(nothing.TheirSystemFor(CardBot));
+            Assert.Equal("GIB-BBO", SessionPreferences.ForgetOldCards(told, null, CardBot, CardBot).TheirSystemFor(CardBot));
+            Assert.Equal("SAYC", SessionPreferences.ForgetOldCards(told, null, CardBot, another).TheirSystemFor(another));
+            Assert.Equal("SAYC", SessionPreferences.ForgetOldCards(nothing, null, CardBot, another).TheirSystemFor(another));
+            // Unless its own server asked for the name.
+            Assert.Equal("GIB-BBO", SessionPreferences.ForgetOldCards(told, Caps(("theirSystem", "GIB-BBO")), CardBot, another).TheirSystemFor(another));
         }
     }
 }

@@ -9,7 +9,7 @@
 <body>
 <header>
   <h1>ABRA Match Control</h1>
-  <nav><a href="./">Matches</a><a href="cards.html">Cards</a><a href="engines.html" aria-current="page">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
+  <nav><a href="./">Matches</a><a href="cards.html">Cards</a><a href="card-matches.html">Card matches</a><a href="engines.html" aria-current="page">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
 </header>
 <main class="wide">
   <section id="add">
@@ -92,6 +92,18 @@
     <div class="note" id="removed"></div>
     <div class="note" id="engineFile"></div>
   </section>
+  <dialog id="cardsDlg" class="ask-cards" aria-labelledby="cardsTitle">
+    <form id="cardsForm">
+      <h2 id="cardsTitle"></h2>
+      <p class="note">Only for a robot whose server does not say it right. Leave a field empty to go by what the server says.</p>
+      <div><label for="setPlays">Plays, when no card is chosen for a match</label><input id="setPlays" list="setCards" maxlength="60" autocomplete="off"></div>
+      <datalist id="setCards"></datalist>
+      <div><label for="setTold">Opponents are told that it plays</label><input id="setTold" maxlength="60" autocomplete="off"></div>
+      <div><label for="setParams">Extra parameters in every request to it (name=value, a space between)</label><input id="setParams" autocomplete="off"></div>
+      <div class="msg bad" id="cardsMsg" role="alert"></div>
+      <div class="buttons"><button type="button" id="cardsCancel">Cancel</button><button class="resume">Save</button></div>
+    </form>
+  </dialog>
 </main>
 
 <script>
@@ -138,7 +150,7 @@ async function loadEngines() {
           ${e.added && !e.closedUrl ? `<button class="small" type="button" data-backup="${esc(e.name)}" title="Another server of the same robot, for when this one is down">Backup…</button>` : ''}<button class="small stop" type="button" data-delete="${esc(e.name)}" title="Take ${esc(e.name)} off the list">Delete</button>
         </span></div>
       ${hours(e)}
-      <div class="srv"><span class="room">plays</span>${esc((e.cards?.cards ?? []).join(', '))}</div>
+      <div class="srv"><span class="room">plays</span>${esc((e.cards?.cards ?? []).join(', '))} <button class="small" type="button" data-cards="${esc(e.name)}" title="Which card ${esc(e.name)} plays when none is chosen, and what its opponents are told">Change…</button>${e.toldAs ? `<div class="note">opponents are told ${esc(e.toldAs)}</div>` : ''}</div>
       <div class="srv"><span class="room">at once</span>${e.matchesAtOnce ? `${e.matchesAtOnce} match${e.matchesAtOnce === 1 ? '' : 'es'}` : 'any number of matches'} <button class="small" type="button" data-atonce="${esc(e.name)}" title="How many matches may use ${esc(e.name)} at the same time">Change…</button></div>
       <div class="srv"><span class="room">owner</span>${e.owner ? esc(e.owner) : e.ownerMailed ? '' : 'not written'}${e.ownerMailed ? `${e.owner ? ' · ' : ''}has an e-mail address` : ''}${e.ownerMailed && !mailOn ? ' <span class="warn" title="ABRA cannot send mail yet. The guide Send mail tells how.">mail is off</span>' : ''} <button class="small" type="button" data-owner="${esc(e.name)}" title="Who runs ${esc(e.name)}, and the e-mail address for results and problems">Change…</button></div>
       <div class="servers">${server(e, e.url, e.closedUrl ? 'open' : 'address', 'o')}${server(e, e.closedUrl, 'closed', 'c')}${server(e, e.backupUrl, 'backup', 'b')}</div>
@@ -267,6 +279,26 @@ async function editOwner(name) {
   await reload();
 }
 
+let cardsFor = null;
+function editCards(name) {
+  const e = engines.find(x => x.name === name);
+  cardsFor = name;
+  $('cardsTitle').textContent = `Cards of ${name}`;
+  $('setCards').innerHTML = (e.cards?.cards ?? []).map(c => `<option>${esc(c)}</option>`).join('');
+  $('setPlays').value = e.plays ?? ''; $('setTold').value = e.toldAs ?? ''; $('setParams').value = e.params ?? '';
+  $('cardsMsg').textContent = '';
+  $('cardsDlg').showModal();
+}
+$('cardsCancel').addEventListener('click', () => $('cardsDlg').close());
+$('cardsForm').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  try {
+    await api(`/api/engines/${encodeURIComponent(cardsFor)}/cards`, { method: 'POST', body: new URLSearchParams({ plays: $('setPlays').value, toldAs: $('setTold').value, params: $('setParams').value }) });
+    $('cardsDlg').close();
+    await reload();
+  } catch (e) { $('cardsMsg').textContent = e.message; }
+});
+
 async function editHours(name) {
   const e = engines.find(x => x.name === name);
   const now = e?.hours ?? '';
@@ -289,7 +321,7 @@ async function askRobot(ev) {
     if (!r.ok) return;
     $('addUrl').value = r.url;
     $('addName').value = r.name || '';
-    $('addForm').dataset.says = r.name || '';   // ABRA knows many robots by what they call themselves (KnownRobots.cs)
+    $('addForm').dataset.says = r.name || '';   // what it calls itself
     $('addSystem').value = r.system || '';
     // A robot that lists its systems has said it all; only one that does not must be asked about.
     const lists = r.cards.length > 0;
@@ -348,6 +380,7 @@ $('engineRows').addEventListener('click', ev => {
   const fail = e => alert(e.message);
   if (b.dataset.ask) { b.disabled = true; askAgain(b.dataset.ask).finally(() => b.disabled = false); }
   else if (b.dataset.atonce) editAtOnce(b.dataset.atonce).catch(fail);
+  else if (b.dataset.cards) editCards(b.dataset.cards);
   else if (b.dataset.owner) editOwner(b.dataset.owner).catch(fail);
   else if (b.dataset.backup) editBackup(b.dataset.backup);
   else if (b.dataset.hours) editHours(b.dataset.hours).catch(fail);

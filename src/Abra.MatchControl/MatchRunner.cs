@@ -2054,8 +2054,8 @@ namespace Abra.MatchControl
             await using var log = new StreamWriter(LogOf(job), append: true, Encoding.UTF8) { AutoFlush = true };
 
             // Which card each team reads the other with -- the first thing to check when a result looks wrong.
-            await log.WriteLineAsync(TeamArguments.Describe(home, away, job.HomeCard, job.AwayCard)).ConfigureAwait(false);
-            await log.WriteLineAsync(TeamArguments.Describe(away, home, job.AwayCard, job.HomeCard)).ConfigureAwait(false);
+            await log.WriteLineAsync(TeamArguments.Describe(home, job.HomeCard)).ConfigureAwait(false);
+            await log.WriteLineAsync(TeamArguments.Describe(away, job.AwayCard)).ConfigureAwait(false);
             // How each side reads the other's card: exact, nearest, generic or nothing.
             await log.WriteLineAsync("Cards: " + CardAlignment.For(home, away, job.AwayCard, _cards.ReadsOf(home))).ConfigureAwait(false);
             await log.WriteLineAsync("Cards: " + CardAlignment.For(away, home, job.HomeCard, _cards.ReadsOf(away))).ConfigureAwait(false);

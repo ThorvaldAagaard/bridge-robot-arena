@@ -103,21 +103,21 @@ namespace Abra.MatchControl.Tests
         [Fact]
         public void A_robot_against_itself_on_another_card_is_named_by_its_cards()
         {
-            var bba = new EngineDef { Name = "BBA", Kind = "seatapi", Url = "http://x", Reads = "ben", Cards = new[] { "BBA-21GF", "BBA-Sayc" } };
-            Assert.Equal("BBA (home)", TeamArguments.TeamName("home", bba, bba, null, "BBA-Sayc"));
+            var bba = new EngineDef { Name = "BBA", Kind = "seatapi", Url = "http://x", Cards = new[] { "BBA-21GF", "BBA-Sayc" } };
+            Assert.Equal("BBA", TeamArguments.TeamName("home", bba, bba, null, "BBA-Sayc"));
             Assert.Equal("BBA (BBA-Sayc)", TeamArguments.TeamName("away", bba, bba, "BBA-Sayc", null));
-            Assert.Equal("BBA (away)", TeamArguments.TeamName("away", bba, bba, "BBA-Sayc", "BBA-Sayc"));
+            Assert.Equal("BBA", TeamArguments.TeamName("away", bba, bba, "BBA-Sayc", "BBA-Sayc"));
         }
 
         [Fact]
-        public void A_reads_none_robot_against_itself_on_another_card_gets_two_names()
+        public void A_robot_against_itself_on_another_card_gets_two_names()
         {
             // MortyAINovel default v MortyAINovel (MortyAI-Precision), 2026-12-11: both teams were plain "MortyAINovel",
             // and SeatMatch, which keys each team's requests by name, wrote one team's into both header blocks.
-            var morty = new EngineDef { Name = "MortyAINovel", Kind = "seatapi", Url = "http://x", Reads = "none", Cards = new[] { "MortyAI", "MortyAI-Precision" } };
+            var morty = new EngineDef { Name = "MortyAINovel", Kind = "seatapi", Url = "http://x", Cards = new[] { "MortyAI", "MortyAI-Precision" } };
             Assert.Equal("MortyAINovel", TeamArguments.TeamName("home", morty, morty, null, "MortyAI-Precision"));
             Assert.Equal("MortyAINovel (MortyAI-Precision)", TeamArguments.TeamName("away", morty, morty, "MortyAI-Precision", null));
-            // On one card both keep the plain name: a reads: none server may pick the card from the players' names.
+            // On one card both keep the plain name: a server may pick the card from the players' names.
             Assert.Equal("MortyAINovel", TeamArguments.TeamName("away", morty, morty, "MortyAI-Precision", "MortyAI-Precision"));
         }
 

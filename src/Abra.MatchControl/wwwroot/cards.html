@@ -19,7 +19,7 @@
 <body>
 <header>
   <h1>ABRA Match Control</h1>
-  <nav><a href="./">Matches</a><a href="cards.html" aria-current="page">Cards</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a></nav>
+  <nav><a href="./">Matches</a><a href="cards.html" aria-current="page">Cards</a><a href="card-matches.html">Card matches</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a></nav>
 </header>
 <main class="wide">
   <section>
@@ -43,8 +43,8 @@ async function api(path) {
   try { const j = JSON.parse(t); msg = typeof j === 'string' ? j : j.detail || j.title || t; } catch { }
   throw new Error(msg || r.statusText);
 }
-const CLASS = { exact: 'ok', name: 'ok', nearest: 'warn', generic: 'warn', check: 'warn', unconfirmed: 'warn', different: 'bad', none: 'bad', silent: 'bad' };
-const LABEL = { name: 'by name' };
+const CLASS = { exact: 'ok', saved: 'ok', name: 'ok', nearest: 'warn', generic: 'warn', check: 'warn', unconfirmed: 'warn', different: 'bad', none: 'bad', silent: 'bad' };
+const LABEL = { name: 'by name', saved: 'as chosen' };
 const verdict = v => `<span class="tag ${CLASS[v.quality] || ''}">${esc(LABEL[v.quality] || v.quality)}</span> ${esc(v.text)}`;
 const code = s => s ? `<code>${esc(s)}</code>` : '<span class="note">nothing</span>';
 function table(sides) {
@@ -73,7 +73,7 @@ async function show(matches) {
     try {
       const sides = await api('api/cards?' + q);
       html = table(sides);
-      sides.forEach((s, k) => { if (!['exact', 'name'].includes(s.system.quality)) bad.push(`${s.sent.name} against ${sides[1 - k].sent.name} (${LABEL[s.system.quality] || s.system.quality})`); });
+      sides.forEach((s, k) => { if (!['exact', 'saved', 'name'].includes(s.system.quality)) bad.push(`${s.sent.name} against ${sides[1 - k].sent.name} (${LABEL[s.system.quality] || s.system.quality})`); });
     } catch (e) { html = `<div class="bad">${esc(e.message)}</div>`; bad.push(`${m.home} v ${m.away} (not checked)`); }
     if (mine !== run) return;
     $('m' + i).querySelector('.note, div').outerHTML = html;

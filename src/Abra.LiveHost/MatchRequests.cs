@@ -72,6 +72,13 @@ namespace Abra.LiveHost
         /// match, as every request was before 2026-12-25.
         /// </summary>
         public bool? Field { get; set; }
+        /// <summary>
+        /// What the home robot is to be told about the away robot's card, where it does not know that card: a name it lists, or "-" =
+        /// nothing. The visitor's answer, for the operator. Null = it was not asked.
+        /// </summary>
+        public string? HomeReads { get; set; }
+        /// <summary>The same for the away robot about the home robot's card.</summary>
+        public string? AwayReads { get; set; }
         /// <summary>The field file's [Event], for the public list; null when it has none or this is no field request.</summary>
         public string? FieldEvent { get; set; }
         /// <summary>The field file's [BiddingSystem] (BBOGib, Brill, ...): what the robots around its tables bid; null when it does not say.</summary>
@@ -139,17 +146,21 @@ namespace Abra.LiveHost
             /// Null from an older Match Control.
             /// </summary>
             public Dictionary<string, Dictionary<string, CardRead>>? Reads { get; set; }
+            /// <summary>The names it says it reads. Null when it says none, or from an older Match Control.</summary>
+            public List<string>? ReadsSystems { get; set; }
         }
 
         /// <summary>
-        /// One reading: <c>quality</c> exact | nearest | generic | none | table | unchecked; <c>told</c> the card name it
-        /// is told (for Brill, its model <c>Systems/X</c>); <c>robot</c> the robot its own table reads it as.
+        /// One reading: <c>quality</c> exact | saved | nearest | generic | none | unlisted; <c>told</c> the card name it is told (for
+        /// Brill, its model <c>Systems/X</c>); <c>asks</c>: a visitor who wants this pairing is asked what it is to be told.
         /// </summary>
         public sealed class CardRead
         {
             public string Quality { get; set; } = "";
             public string? Told { get; set; }
-            public string? Robot { get; set; }
+            public bool Asks { get; set; }
+            /// <summary>What the question is filled in with.</summary>
+            public string? Suggest { get; set; }
         }
 
         public MatchRequests(string dataDir, Action<string> log)
@@ -225,6 +236,24 @@ namespace Abra.LiveHost
             public bool? Stream { get; set; }
             /// <summary>True: one table against the field in <see cref="Pbn"/> (<see cref="MatchRequest.Field"/>); every board of it is played.</summary>
             public bool? Field { get; set; }
+            /// <summary>What each robot is to be told about the other's card where it does not know it (<see cref="MatchRequest.HomeReads"/>).</summary>
+            public string? HomeReads { get; set; }
+            public string? AwayReads { get; set; }
+        }
+
+        /// <summary>
+        /// What <paramref name="reader"/> is to be told about <paramref name="card"/> (null = the default) of <paramref name="opponent"/>:
+        /// the visitor's answer where Match Control says it must be asked, and nothing elsewhere.
+        /// </summary>
+        private static (string? Told, string? Error) ReadingOf(RequestableEngine reader, RequestableEngine opponent, string? card, string? answer)
+        {
+            card ??= opponent.DefaultCard;
+            if (card == null || reader.Reads?.GetValueOrDefault(opponent.Name)?.GetValueOrDefault(card) is not { Asks: true }) return (null, null);
+            string told = Clean(answer, 60);
+            if (told == "-") return (told, null);
+            if (told.Length == 0) return (null, $"{reader.Name} does not know {opponent.Name}'s card {card}. Choose what it is to be told about it.");
+            return reader.ReadsSystems?.FirstOrDefault(r => r.Equals(told, StringComparison.OrdinalIgnoreCase)) is { } listed ? (listed, null)
+                : (null, $"{reader.Name} does not read {told}: choose from the list.");
         }
 
         /// <summary>
@@ -329,6 +358,13 @@ namespace Abra.LiveHost
                         (awayCard, _) = CardOf(awayEngine, fieldCard);
                     }
                 }
+                string? homeReads = null, awayReads = null;
+                if (!field)
+                {
+                    (homeReads, string? homeReadsError) = ReadingOf(homeEngine!, awayEngine!, awayCard, s.HomeReads);
+                    (awayReads, string? awayReadsError) = ReadingOf(awayEngine!, homeEngine!, homeCard, s.AwayReads);
+                    if ((homeReadsError ?? awayReadsError) is { } notAnswered) return (null, notAnswered, 400);
+                }
                 // home == away is allowed: a robot against itself tests that it plays deterministically.
                 if (_requests.Any(r => r.Status == "pending" && r.ClientKey == key))
                     return (null, "You already have a request waiting. It has to be accepted or declined before you can ask for another.", 409);
@@ -344,6 +380,8 @@ namespace Abra.LiveHost
                     Away = away,
                     HomeCard = homeCard,
                     AwayCard = awayCard,
+                    HomeReads = homeReads,
+                    AwayReads = awayReads,
                     Boards = s.Boards,
                     PbnName = pbnName,
                     Name = name,
@@ -402,7 +440,7 @@ namespace Abra.LiveHost
                 return JsonSerializer.Serialize(_requests.Select(r => new
                 {
                     r.Id, r.CreatedUtc, r.UpdatedUtc, r.Home, r.Away, r.HomeCard, r.AwayCard, r.Boards, r.PbnName, r.Name, r.Contact, r.Comment,
-                    r.Status, r.Note, r.JobId, r.MatchState, r.ClientAddress, r.User, r.ReplayOf, r.Pace, r.Seed,
+                    r.HomeReads, r.AwayReads, r.Status, r.Note, r.JobId, r.MatchState, r.ClientAddress, r.User, r.ReplayOf, r.Pace, r.Seed,
                     Stream = r.Stream != false, r.Field, r.FieldEvent, r.FieldSystem,
                 }), Json);
         }

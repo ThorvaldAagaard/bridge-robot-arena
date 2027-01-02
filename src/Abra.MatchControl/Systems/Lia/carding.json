@@ -6,11 +6,6 @@
   "cards": [
     "LIA-21GF"
   ],
-  "nearest": {
-    "LIA-21GF": [
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

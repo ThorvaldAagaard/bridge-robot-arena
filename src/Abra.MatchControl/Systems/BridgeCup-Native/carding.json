@@ -2,13 +2,6 @@
   "system": "BridgeCup-Native",
   "robots": [],
   "cards": ["BridgeCup-21GF", "BridgeCup-PolishClub", "BridgeCup-Precision", "BridgeCup-BenjiAcol", "BridgeCup-Natural"],
-  "nearest": {
-    "BridgeCup-21GF": ["GIB-BBO", "21GF"],
-    "BridgeCup-PolishClub": ["POLISH"],
-    "BridgeCup-Precision": ["PRECISION"],
-    "BridgeCup-BenjiAcol": ["ACOL"],
-    "BridgeCup-Natural": ["ACOL"]
-  },
   "source": "The robot's own description, 2027-01-01: the carding of its five systems of its own. On GIB-BBO it cards differently",
   "leads": {
     "suit": {

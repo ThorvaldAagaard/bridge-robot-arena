@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card matches · ABRA Match Control</title>
+<link rel="stylesheet" href="match-control.css">
+<style>
+  .told { min-width: 12em; }
+  td.acts { white-space: nowrap; text-align: right; }
+  #add { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+  #add label { display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ABRA Match Control</h1>
+  <nav><a href="./">Matches</a><a href="cards.html">Cards</a><a href="card-matches.html" aria-current="page">Card matches</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a></nav>
+</header>
+<main class="wide">
+  <section>
+    <h2>Questions</h2>
+    <p class="note">Every robot says which cards it knows. When an opponent plays another card, somebody must choose what the robot is told. ABRA asks before a match; these are left open by matches on the queue.</p>
+    <div class="scroll"><table id="open"><tbody></tbody></table></div>
+  </section>
+  <section>
+    <h2>Answers</h2>
+    <p class="note">Kept on this ABRA. A change counts from the next match that starts. Delete an answer to be asked again.</p>
+    <p><label for="find">Show only</label> <input id="find" type="search" placeholder="a card or a robot"></p>
+    <div class="scroll"><table id="saved"><thead><tr><th>Card</th><th>Robot</th><th>Is told</th><th></th></tr></thead><tbody></tbody></table></div>
+    <h3>Add an answer</h3>
+    <form id="add">
+      <div><label for="addReader">Robot</label><select id="addReader"></select></div>
+      <div><label for="addCard">Card its opponent plays</label><input id="addCard" list="allCards" maxlength="60" required></div>
+      <div><label for="addTold">Is told (- = nothing)</label><input id="addTold" maxlength="60" required></div>
+      <button>Add</button>
+    </form>
+    <datalist id="allCards"></datalist>
+    <div id="msg" class="msg" role="status"></div>
+  </section>
+</main>
+<script src="card-questions.js"></script>
+<script>
+const $ = id => document.getElementById(id), esc = cardEsc;
+let data = { open: [], saved: [] }, editing = null;
+async function api(path, opts) {
+  const r = await fetch(path, opts), t = await r.text();
+  if (r.ok) return t ? JSON.parse(t) : null;
+  let msg = t;
+  try { const j = JSON.parse(t); msg = typeof j === 'string' ? j : j.detail || j.title || t; } catch { }
+  throw new Error(msg || r.statusText);
+}
+function draw() {
+  $('open').tBodies[0].innerHTML = data.open.map((r, i) => `<tr><td><b>${esc(r.reader)}</b> meets <b>${esc(r.card)}</b><div class="note">${esc(r.how)}</div></td>`
+    + `<td>${toldField(r.options, r.suggest, `What ${r.reader} is told about ${r.card}`)}</td><td class="acts"><button class="small" data-answer="${i}">Save</button></td></tr>`).join('')
+    || '<tr><td class="note">No open questions.</td></tr>';
+  const find = $('find').value.trim().toLowerCase();
+  const shown = data.saved.map((m, i) => ({ ...m, i })).filter(m => !find || m.card.toLowerCase().includes(find) || m.reader.toLowerCase().includes(find));
+  $('saved').tBodies[0].innerHTML = shown.map(m => `<tr><td>${esc(m.card)}</td><td>${esc(m.reader)}${m.onList ? '' : ' <span class="note">(not on the list)</span>'}</td>`
+    + (editing === m.i
+      ? `<td>${toldField(m.options, m.told, `What ${m.reader} is told about ${m.card}`)}</td><td class="acts"><button class="small" data-save="${m.i}">Save</button> <button class="small" data-cancel>Cancel</button></td></tr>`
+      : `<td>${m.told ? esc(m.told) : '<span class="note">nothing</span>'}${m.gone ? ' <span class="warn">no longer on its list: you are asked again</span>' : ''}</td>`
+        + `<td class="acts">${m.onList ? `<button class="small" data-edit="${m.i}">Edit</button> ` : ''}<button class="small stop" data-delete="${m.i}">Delete</button></td></tr>`)).join('')
+    || `<tr><td colspan="4" class="note">${find ? 'None found.' : 'No answers yet.'}</td></tr>`;
+}
+async function load() { data = await api('/api/card-matches'); editing = null; draw(); }
+async function act(what) {
+  $('msg').textContent = '';
+  try { await what(); await load(); } catch (e) { $('msg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+}
+document.querySelector('main').addEventListener('click', ev => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  const told = () => b.closest('tr').querySelector('.told').value.trim();
+  if (b.dataset.answer) { const r = data.open[b.dataset.answer]; act(() => saveTold(r.reader, r.card, told())); }
+  else if (b.dataset.save) { const m = data.saved[b.dataset.save]; act(() => saveTold(m.reader, m.card, told())); }
+  else if (b.dataset.edit) { editing = +b.dataset.edit; draw(); $('saved').querySelector('.told').focus(); }
+  else if ('cancel' in b.dataset) { editing = null; draw(); }
+  else if (b.dataset.delete) {
+    const m = data.saved[b.dataset.delete];
+    if (confirm(`Delete what ${m.reader} is told about ${m.card}?`)) act(() => api(`/api/card-matches?${new URLSearchParams({ reader: m.reader, card: m.card })}`, { method: 'DELETE' }));
+  }
+});
+$('find').addEventListener('input', () => { editing = null; draw(); });
+$('add').addEventListener('submit', ev => { ev.preventDefault(); act(async () => { await saveTold($('addReader').value, $('addCard').value.trim(), $('addTold').value.trim()); $('addCard').value = $('addTold').value = ''; }); });
+(async () => {
+  const engines = await api('/api/engines');
+  $('addReader').innerHTML = engines.map(e => e.name).sort((a, b) => a.localeCompare(b)).map(n => `<option>${esc(n)}</option>`).join('');
+  $('allCards').innerHTML = [...new Set(engines.flatMap(e => e.cards?.cards ?? []))].sort().map(c => `<option>${esc(c)}</option>`).join('');
+  await load();
+})().catch(e => $('msg').innerHTML = `<span class="bad">${esc(e.message)}</span>`);
+</script>
+</body>
+</html>

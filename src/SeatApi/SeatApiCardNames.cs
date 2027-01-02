@@ -125,68 +125,8 @@ namespace SeatApi
         }
 
         /// <summary>
-        /// The generic system each robot's card belongs to (the Seat Robot API section 3, "Generic names"): what
-        /// a server is told when it lists the generic name but not the card itself. In 21GF only cards that
-        /// carry no GIB-on-BBO specifics (GIB-BBO has its own old name, 21GF-GIB, and Brill is nearest to
-        /// GIB-BBO).
-        /// </summary>
-        private static readonly Dictionary<string, string> Families = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["BBA-21GF"] = "21GF",
-            ["BBA-ZBridge"] = "21GF",
-            ["BEN-21GF"] = "21GF",
-            ["GIB-21GF"] = "21GF",
-            ["LIA-21GF"] = "21GF",
-            ["QPlus-21GF"] = "21GF",
-            // Standard Français: a server that lists SEF but not WBridge5's card is sent SEF (2026-12-05; it was
-            // sent 21GF as WBridge5-21GF, which WBridge5 does not play).
-            ["WBridge5-Sayc"] = "SEF",
-            ["Rays-Sayc"] = "SAYC",
-            // RoboBridge's own card (2026-12-24, when SAYC stopped being its old name): SAYC where it is not listed.
-            ["Robo-Sayc"] = "SAYC",
-            // Creole's card is a copy of GIB-BBO (2026-12-06): a server that does not list Creole reads it as GIB on
-            // BBO (user: "use GIB-BBO if the opponent does not know Creole").
-            ["Creole"] = "GIB-BBO",
-            // DownTwo's own card (named by it since 2026-12-10): GIB 2/1 as on BBO, so GIB-BBO where it is not listed.
-            ["DownTwo-21GF"] = "GIB-BBO",
-            // Redoublet's own card (2026-12-17): GIB-BBO without 22 settings it does not play.
-            ["Redoublet"] = "GIB-BBO",
-            // CardBot-RL's is natural with a few conventions, nearest a plain 2/1.
-            ["CardBot-Brill"] = "Brill-21GF",
-            ["CardBot-RL"] = "21GF",
-            // Its two team cards, by the card its server gives for each.
-            ["CardBot-GIB-Team"] = "GIB-BBO",
-            ["CardBot-21GF-Team"] = "Brill-21GF",
-            // Sid's own 2/1 card (its default is GIB-BBO): GIB-BBO with 8 settings changed.
-            ["Sid-21GF"] = "GIB-BBO",
-            // Bridge Pro's and Kinjal's cards: BBA-21GF with changes; their servers name them 21GF.
-            ["BridgePro-21GF"] = "21GF",
-            ["Kinjal-21GF"] = "21GF",
-            // STARK AlphaBridge's card (2027-01-02): BRL-Sayc with six settings changed, so BRL-Sayc first (carding.json nearest).
-            ["STARK-PFSP"] = "SAYC",
-            // BridgeCup's five systems (2027-01-01; its default is GIB-BBO): its GET /cc answers GIB-BBO's card for BridgeCup-21GF,
-            // and the others each by its system (BenjiAcol and Natural: a 12-14 1NT, BBA's Acol type).
-            ["BridgeCup-21GF"] = "GIB-BBO",
-            ["BridgeCup-PolishClub"] = "POLISH",
-            ["BridgeCup-Precision"] = "PRECISION",
-            ["BridgeCup-BenjiAcol"] = "ACOL",
-            ["BridgeCup-Natural"] = "ACOL",
-            // Lia's other systems: each its generic system where it is not listed.
-            ["LIA-Sayc"] = "SAYC",
-            ["LIA-SEF"] = "SEF",
-            ["LIA-Acol"] = "ACOL",
-            ["LIA-Precision"] = "PRECISION",
-            ["LIA-PolishClub"] = "POLISH",
-        };
-
-        /// <summary>The generic system of a card name or alias (<c>LIA-21GF</c> -> <c>21GF</c>); null when it has none.</summary>
-        public static string? Family(string? name)
-            => name != null && Families.TryGetValue(CardOrSelf(name), out var family) ? family : null;
-
-        /// <summary>
-        /// The generic system a card named <c>&lt;Robot&gt;-&lt;System&gt;</c> says it is (<c>BridgeCup-21GF</c> -> <c>21GF</c>), for a card
-        /// no table of ours knows yet; null when the name does not end in a system. A last resort: <see cref="Family"/>
-        /// and the card's nearest chain come first, since a name can mislead (WBridge5-Sayc plays SEF).
+        /// The generic system a card named <c>&lt;Robot&gt;-&lt;System&gt;</c> says it is (<c>BridgeCup-21GF</c> -> <c>21GF</c>); null when
+        /// the name does not end in a system. Only a guess, since a name can mislead: WBridge5-Sayc plays SEF.
         /// </summary>
         public static string? GenericByName(string? name)
         {
@@ -194,17 +134,6 @@ namespace SeatApi
             if (dash <= 0) return null;
             string system = name![(dash + 1)..].Trim().ToUpperInvariant();
             return system == "POLISHCLUB" ? "POLISH" : GenericSystems.Contains(system) ? system : null;
-        }
-
-        /// <summary>
-        /// What to send a server for <paramref name="name"/>: the name in the server's spelling
-        /// (<see cref="Advertised"/>), else its generic system (<see cref="Family"/>) if the server lists that,
-        /// else null (nothing is sent).
-        /// </summary>
-        public static string? AdvertisedOrFamily(string name, IEnumerable<string> advertised)
-        {
-            var list = advertised as IReadOnlyCollection<string> ?? advertised.ToList();
-            return Advertised(name, list) ?? (Family(name) is { } family ? Advertised(family, list) : null);
         }
 
         /// <summary>Old name -> card name, for a server's <c>GET /</c> (<c>aliases</c>).</summary>

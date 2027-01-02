@@ -6,12 +6,6 @@
   "cards": [
     "Redoublet"
   ],
-  "nearest": {
-    "Redoublet": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "source": "Redoublet's engine, cardplay/conventions.py (GIB: the GIB-BBO carding as we play it), 2026-12-17",
   "leads": {
     "suit": {

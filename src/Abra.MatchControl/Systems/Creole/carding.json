@@ -6,12 +6,6 @@
   "cards": [
     "Creole"
   ],
-  "nearest": {
-    "Creole": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

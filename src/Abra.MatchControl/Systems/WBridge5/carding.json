@@ -6,11 +6,6 @@
   "cards": [
     "WBridge5-Sayc"
   ],
-  "nearest": {
-    "WBridge5-Sayc": [
-      "SEF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

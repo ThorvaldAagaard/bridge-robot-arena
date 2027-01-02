@@ -5,6 +5,7 @@
   <ItemGroup>
     <Using Include="SeatApi" />
     <InternalsVisibleTo Include="Abra.SeatMatch.Tests" />
+    <InternalsVisibleTo Include="Abra.MatchControl.Tests" />
     <ProjectReference Include="../SeatApi/SeatApi.csproj" />
     <Compile Include="../Shared/AbraInfo.cs" Link="Shared/AbraInfo.cs" />
     <Compile Include="../Shared/CliArgs.cs" Link="Shared/CliArgs.cs" />

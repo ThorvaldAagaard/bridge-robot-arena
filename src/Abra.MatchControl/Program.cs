@@ -94,7 +94,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MatchSharing>());
 // A report for each robot over a whole tournament (TournamentReports.cs).
 builder.Services.AddSingleton<TournamentReports>();
 // The cards each engine can be entered with, learned from its GET /.
-builder.Services.AddSingleton<EngineCards>();
+builder.Services.AddSingleton(new EngineCards { DataDir = options.DataDir });
 // The robots in Docker on this computer.
 builder.Services.AddSingleton<LocalDocker>();
 builder.Services.AddSingleton<RequestSync>();
@@ -103,14 +103,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<RequestSync>());
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = 64L * 1024 * 1024);
 
 var app = builder.Build();
-// Each card's nearest chain (carding.json "nearest"), from the Systems/ folder published beside Match Control.
-var nearestChains = SeatApi.SeatApiCardFiles.NearestChains(Path.Combine(AppContext.BaseDirectory, "Systems"));
-CardAlignment.Nearest = card => nearestChains.TryGetValue(card, out var chain) ? chain : Array.Empty<string>();
-app.Logger.LogInformation("Card alignment: nearest chains for {Count} cards", nearestChains.Count);
-// The default card each engine's GET / states counts as no chosen card (TeamArguments.AdvertisedDefault: MortyAI).
-var engineCardsForDefaults = app.Services.GetRequiredService<EngineCards>();
-TeamArguments.AdvertisedDefault = engine => engineCardsForDefaults.LearnedDefault(engine);
-TeamArguments.AdvertisedCard = (engine, card) => engineCardsForDefaults.For(engine) is { Source: "GET /" } list && list.Cards.Any(c => SeatApi.SeatApiCardNames.Same(c, card));
+// What each engine's GET / says of its own cards: the one it plays when none is chosen, and those near to it.
+var engineCards = app.Services.GetRequiredService<EngineCards>();
+TeamArguments.AdvertisedDefault = engineCards.LearnedDefault;
+TeamArguments.StatedNearest = engineCards.NearestOf;
 Access access;
 try { access = new Access(Env("CONTROL_PASSWORD", ""), Access.LoadSecret(options.DataDir)); }
 catch (InvalidOperationException ex) { Console.Error.WriteLine(ex.Message); return 2; }
@@ -174,7 +170,7 @@ app.MapGet("/api/engines", (EngineCards cards) =>
         var edits = EngineEdits.Load(options.DataDir);
         return Results.Ok(EngineCatalog.Load(options.DataDir).Select(e => new
         {
-            e.Name, e.Kind, e.System, e.Url, e.ClosedUrl, e.BackupUrl, e.Note, e.Reads, e.Hours, e.Owner,
+            e.Name, e.Kind, e.System, e.Url, e.ClosedUrl, e.BackupUrl, e.Note, e.Hours, e.Owner,
             // Whether the owner is mailed (not the address: the page is the operator's, but it need not show it).
             OwnerMailed = !string.IsNullOrWhiteSpace(e.OwnerEmail),
             HoursNow = e.OpeningHours?.Describe(now),
@@ -186,6 +182,8 @@ app.MapGet("/api/engines", (EngineCards cards) =>
             MatchesAtOnce = e.MatchLimit,
             // The cards it can be entered with, the default first, and where the list came from (EngineCards.cs).
             Cards = cards.For(e),
+            // Set on the Robots page or in engines.json: what it plays, what its opponents are told, and extra parameters.
+            e.Plays, e.ToldAs, Params = e.Params == null ? null : string.Join(" ", e.Params.Select(p => $"{p.Key}={p.Value}")),
         }));
     }
     catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
@@ -289,6 +287,26 @@ app.MapPost("/api/engines/{name}/matches-at-once", async (string name, HttpReque
         app.Logger.LogInformation("Engine {Engine}: matches at once {Max} (0 = any number)", engine.Name, max);
         return Results.Ok();
     }
+    catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
+});
+
+// Cards: the card the robot plays when none is chosen, what its opponents are told it plays, and extra parameters for it. Empty
+// fields = as its server says.
+app.MapPost("/api/engines/{name}/cards", async (string name, HttpRequest request, EngineCards cards) =>
+{
+    var form = await request.ReadFormAsync();
+    string plays = form["plays"].ToString().Trim(), toldAs = form["toldAs"].ToString().Trim();
+    try
+    {
+        if (EngineCatalog.Load(options.DataDir).FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } engine) return Results.NotFound($"{name} is not on the list.");
+        if (plays.Length > 0 && cards.CardError(engine, plays) is { } notPlayed) return Results.BadRequest(notPlayed);
+        if (toldAs.Length > 0 && !IsCardName(toldAs)) return Results.BadRequest("Write the name of a card, such as GIB-BBO or SAYC.");
+        var set = new RobotCards(plays.Length > 0 ? plays : null, toldAs.Length > 0 ? toldAs : null, RobotCards.ReadParams(form["params"].ToString()));
+        EngineEdits.Update(options.DataDir, e => e.Cards[engine.Name] = set);
+        app.Logger.LogInformation("Robot {Engine}: plays {Plays}, opponents are told {Told}, {Count} extra parameters", engine.Name, set.Plays ?? "its default", set.ToldAs ?? "what it plays", set.Params?.Count ?? 0);
+        return Results.Ok();
+    }
+    catch (ArgumentException ex) { return Results.BadRequest(ex.Message); }
     catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
 });
 
@@ -517,16 +535,22 @@ app.MapGet("/api/check", (string home, string away, string? homeCard, string? aw
     var a = engines.FirstOrDefault(e => e.Name == away);
     if (h == null || a == null) return Results.BadRequest("There is no such robot.");
     if ((CardError(cards, h, homeCard) ?? CardError(cards, a, awayCard)) is { } bad) return Results.BadRequest(bad);
-    return Results.Ok(new[] { TeamArguments.Describe(h, a, homeCard, awayCard), TeamArguments.Describe(a, h, awayCard, homeCard) }
-        .Concat(Readings(cards, h, a, homeCard, awayCard).Select(r => (r.Weak ? "BELOW EXACT: " : "") + r)));
+    return Results.Ok(new[] { TeamArguments.Describe(h, homeCard), TeamArguments.Describe(a, awayCard) }
+        .Concat(Readings(cards, h, a, homeCard, awayCard).Select(r => (r.Asks ? "NOT SETTLED: " : "") + r)));
 });
 
 // How each side of a match reads the other's card, the home side's reading first.
 static CardReading[] Readings(EngineCards cards, EngineDef h, EngineDef a, string? homeCard, string? awayCard)
     => new[] { CardAlignment.For(h, a, awayCard, cards.ReadsOf(h)), CardAlignment.For(a, h, homeCard, cards.ReadsOf(a)) };
 
+static bool IsCardName(string name) => name.Length is > 0 and <= 60 && !name.Any(c => char.IsControl(c) || c is '<' or '>' or '"' or '\\' or '&' or '?' or '#');
+
+// A reading as the pages get it. One that is not settled comes with the names the reader lists, to choose from.
+static object Shown(EngineCards cards, EngineDef reader, CardReading r)
+    => new { r.Reader, r.Opponent, r.Card, r.Chosen, r.Told, r.Quality, r.How, r.Asks, r.Suggest, Options = r.Asks ? cards.ReadsOf(reader).ReadsSystems : null };
+
 // Every pairing of a round robin or tournament field (?engines=a,b=Card,c; an entry without a card plays its
-// default): the readings below exact, for the round-robin form's confirmation before it is queued.
+// default): the readings that are not settled, which the round-robin form asks about before it is queued.
 app.MapGet("/api/alignment/field", (string engines, EngineCards cards) =>
 {
     var catalog = EngineCatalog.Load(options.DataDir);
@@ -538,16 +562,18 @@ app.MapGet("/api/alignment/field", (string engines, EngineCards cards) =>
         if (CardError(cards, engine, card) is { } bad) return Results.BadRequest(bad);
         field.Add((engine, JobCard(engine, card)));
     }
-    var weak = new List<CardReading>();
+    var open = new List<object>();
+    var asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     // Every other entry, the same robot on another card included.
     for (int i = 0; i < field.Count; i++)
         for (int j = 0; j < field.Count; j++)
-            if (i != j && CardAlignment.For(field[i].Engine, field[j].Engine, field[j].Card, cards.ReadsOf(field[i].Engine)) is { Weak: true } r)
-                weak.Add(r);
-    return Results.Ok(weak);
+            if (i != j && CardAlignment.For(field[i].Engine, field[j].Engine, field[j].Card, cards.ReadsOf(field[i].Engine)) is { Asks: true } r
+                && asked.Add(r.Reader + "\n" + r.Card))
+                open.Add(Shown(cards, field[i].Engine, r));
+    return Results.Ok(open);
 });
 
-// The readings as data, for the Accept dialog's confirmation: which side reads the other below exact.
+// The readings as data: the Cards box of the form, and what is asked before a match is queued.
 app.MapGet("/api/alignment", (string home, string away, string? homeCard, string? awayCard, EngineCards cards) =>
 {
     var engines = EngineCatalog.Load(options.DataDir);
@@ -555,8 +581,67 @@ app.MapGet("/api/alignment", (string home, string away, string? homeCard, string
     var a = engines.FirstOrDefault(e => e.Name == away);
     if (h == null || a == null) return Results.BadRequest("There is no such robot.");
     if ((CardError(cards, h, homeCard) ?? CardError(cards, a, awayCard)) is { } bad) return Results.BadRequest(bad);
-    return Results.Ok(Readings(cards, h, a, homeCard, awayCard));
+    var readings = Readings(cards, h, a, homeCard, awayCard);
+    return Results.Ok(new[] { Shown(cards, h, readings[0]), Shown(cards, a, readings[1]) });
 });
+
+// Card matches: what a robot is told about a card it does not know, as somebody answered (CardMatches.cs). "open": what the matches
+// on the queue still wait to have answered; they are played with what is known if nobody does.
+app.MapGet("/api/card-matches", (MatchRunner runner, EngineCards cards) =>
+{
+    try
+    {
+        var engines = EngineCatalog.Load(options.DataDir);
+        EngineDef? Find(string name) => engines.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var open = new List<object>();
+        var asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var job in runner.Snapshot().Where(j => j.State == MatchState.Queued))
+            if (Find(job.Home) is { } h && Find(job.Away) is { } a)
+                foreach (var (reader, r) in new[] { h, a }.Zip(Readings(cards, h, a, job.HomeCard, job.AwayCard)))
+                    if (r.Asks && asked.Add(r.Reader + "\n" + r.Card)) open.Add(Shown(cards, reader, r));
+        return Results.Ok(new
+        {
+            open,
+            saved = CardMatches.Load(options.DataDir).All.Select(m =>
+            {
+                var reader = Find(m.Reader);
+                var list = reader == null ? null : cards.ReadsOf(reader).ReadsSystems;
+                // Refused now: the robot no longer lists the name, so the question is asked again.
+                return new { m.Card, m.Reader, m.Told, Options = list, OnList = reader != null, Gone = list != null && m.Told.Length > 0 && CardAlignment.Listed(m.Told, list) == null };
+            }),
+        });
+    }
+    catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
+});
+app.MapPost("/api/card-matches", async (HttpRequest request, EngineCards cards) =>
+{
+    var form = await request.ReadFormAsync();
+    try { return SaveMatch(cards, form["reader"].ToString().Trim(), form["card"].ToString().Trim(), form["told"].ToString().Trim()) is { } why ? Results.BadRequest(why) : Results.Ok(); }
+    catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
+}).DisableAntiforgery();
+app.MapDelete("/api/card-matches", (string reader, string card) =>
+{
+    try { CardMatches.Save(options.DataDir, reader, card, null); return Results.Ok(); }
+    catch (InvalidOperationException ex) { return Results.Problem(ex.Message); }
+});
+
+// Keeps an answer; told "-" = tell it nothing. Null when it is kept, else why not.
+string? SaveMatch(EngineCards cards, string reader, string card, string told)
+{
+    if (EngineCatalog.Load(options.DataDir).FirstOrDefault(e => e.Name.Equals(reader, StringComparison.OrdinalIgnoreCase)) is not { } engine) return $"There is no robot named {reader}.";
+    if (!IsCardName(card)) return "Write the name of the card the opponent plays.";
+    if (told.Length == 0) return $"Choose what {engine.Name} is to be told about {card}.";
+    if (told == CardMatches.Nothing) told = "";
+    else if (cards.ReadsOf(engine).ReadsSystems is { } list)
+    {
+        if (CardAlignment.Listed(told, list) is not { } listed) return $"{engine.Name} does not read {told}. It reads {string.Join(", ", list)}.";
+        told = listed;
+    }
+    else if (!IsCardName(told)) return "Write a name the robot knows.";
+    CardMatches.Save(options.DataDir, engine.Name, card, told);
+    app.Logger.LogInformation("Card match: {Engine} is told {Told} about {Card}", engine.Name, told.Length == 0 ? "nothing" : told, card);
+    return null;
+}
 
 // What each team of a match plays and what its server is sent, as SeatMatch works it out before the first board
 // (MatchCards.cs): the overview page, cards.html.
@@ -794,12 +879,17 @@ app.MapPost("/api/requests/{id}/accept", async (string id, HttpRequest request, 
         {
             // A table against a field: all four seats play the card of the robots in North, East and West, the
             // robot in South too -- it partners one of them, who reads its calls with that card.
-            string fieldCard = !string.IsNullOrWhiteSpace(homeCard) ? homeCard.Trim() : cards.For(h).Default ?? TeamArguments.SharedNameOf(h);
+            string fieldCard = !string.IsNullOrWhiteSpace(homeCard) ? homeCard.Trim() : cards.For(h).Default;
             if (CardError(cards, a, fieldCard) is { } notPlayed)
                 return Results.BadRequest($"At a table against a field all four seats play {fieldCard}, {h.Name}'s card in North, East and West. {notPlayed}");
             awayCard = fieldCard;
         }
         if ((CardError(cards, h, homeCard) ?? CardError(cards, a, awayCard)) is { } badCard) return Results.BadRequest(badCard);
+        // What the requester answered about a card the other robot does not know, where nobody has answered since.
+        if (r.Field != true)
+            foreach (var (reading, answer) in Readings(cards, h, a, homeCard, awayCard).Zip(new[] { r.HomeReads, r.AwayReads }))
+                if (reading.Asks && !string.IsNullOrEmpty(answer) && SaveMatch(cards, reading.Reader, reading.Card, answer) is { } notKept)
+                    app.Logger.LogWarning("Request {Id}: {Why}", id, notKept);
         // The operator may change the board count on accepting -- the public form stops at 64, and a
         // requester who wants more says so in the comment. Same 1-2000 as a match started here.
         int boards = Int(form["boards"]) ?? r.Boards;

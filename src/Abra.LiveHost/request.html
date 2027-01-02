@@ -263,25 +263,35 @@ function onCard() {
   showReads();
 }
 
-// How each robot reads the other's card, before the request is sent: Match Control's card alignment, the
-// same check the organiser sees when accepting. Each line is one direction: the reader, the card it meets, and the
-// name it goes by -- the card itself, the nearest card it knows, only the general system, or nothing.
+// How each robot reads the other's card, before the request is sent: the same check the organiser sees when accepting. One line for
+// each direction. Where the robot does not know the card, the visitor chooses what it is told (homeReads, awayReads in the request).
 const QUALITY = {
-  exact: ['exact', 'good'], table: ['own card', 'good'], nearest: ['nearest', 'weak'],
-  generic: ['general', 'weak'], none: ['unknown', 'bad'], unchecked: ['not known', 'unk'],
+  exact: ['known', 'good'], saved: ['known', 'good'], nearest: ['nearest', 'weak'],
+  generic: ['please check', 'weak'], none: ['please choose', 'bad'],
 };
-function readLine(reader, opponent, card, r) {
-  const [tag, cls] = QUALITY[r.quality] || [r.quality, 'unk'];
+const answers = {};   // reader\ncard -> the visitor's choice, kept while the robots and cards are changed
+function readLine(reader, opponent, card, r, list) {
+  const [tag, cls] = QUALITY[r.quality] || ['not known', 'unk'];
+  const head = `<span class="q ${cls}">${esc(tag)}</span><b>${esc(reader)}</b> `;
+  if (r.asks && list) {
+    const key = `${reader}\n${card}`, now = answers[key] ?? r.suggest ?? '';
+    const names = [...list].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+    return `<div>${head}does not know ${esc(card)}, which ${esc(opponent)} plays. Tell it that they play `
+      + `<select data-key="${esc(key)}" aria-label="What ${esc(reader)} is told about ${esc(card)}"><option value="" disabled${now ? '' : ' selected'}>choose…</option>`
+      + `<option value="-"${now === '-' ? ' selected' : ''}>nothing</option>`
+      + names.map(n => `<option${n.toLowerCase() === now.toLowerCase() ? ' selected' : ''}>${esc(n)}</option>`).join('') + '</select></div>';
+  }
   const model = r.told && r.told.startsWith('Systems/') ? r.told.slice(8) : null;
-  let how;
-  if (model) how = r.quality === 'exact' ? 'with its own model of that card' : `with its model of ${esc(model)}, the nearest it has`;
-  else if (r.quality === 'exact') how = 'knows that card';
-  else if (r.quality === 'table') how = `with its own card for ${esc(r.robot || opponent)}`;
-  else if (r.quality === 'nearest') how = `as ${esc(r.told || r.robot || '?')}, the nearest card it knows`;
-  else if (r.quality === 'generic') how = `only as ${esc(r.told || r.robot || '?')}, the general system`;
-  else if (r.quality === 'none') how = 'has no card for it, so it is told nothing about it';
-  else how = `is told ${esc(r.told || card)}; its server does not say which cards it reads`;
-  return `<div><span class="q ${cls}">${esc(tag)}</span><b>${esc(reader)}</b> reads ${esc(opponent)}'s ${esc(card)}: ${how}</div>`;
+  const how = model ? (r.quality === 'exact' ? 'knows that card' : `reads it as ${esc(model)}`)
+    : r.quality === 'exact' ? 'knows that card'
+    : r.told ? `is told ${esc(r.told)}` : r.quality === 'saved' ? 'is told nothing about it' : 'does not say which cards it knows';
+  return `<div>${head}meets ${esc(opponent)}'s ${esc(card)}: ${how}</div>`;
+}
+$('reads').addEventListener('change', ev => { if (ev.target.dataset.key) answers[ev.target.dataset.key] = ev.target.value; });
+// The choice shown for one reader; null when it is not asked, '' when it is not made yet.
+function readsChosen(reader) {
+  const s = fieldMode() ? null : [...$('reads').querySelectorAll('select')].find(x => x.dataset.key.startsWith(reader + '\n'));
+  return s ? s.value : null;
 }
 // A field table: South plays the card of the robot in North, East and West, so it must be one of its cards.
 function fieldCardProblem() {
@@ -340,7 +350,7 @@ function showReads() {
     if (!reader || !opp || reader === opp) continue;
     const card = cardOf(opp, side);
     const r = reader.reads && reader.reads[opp.name] && reader.reads[opp.name][card];
-    if (r) lines.push(readLine(reader.name, opp.name, card, r));
+    if (r) lines.push(readLine(reader.name, opp.name, card, r, reader.readsSystems));
   }
   box.hidden = !lines.length;
   box.innerHTML = lines.length ? '<div class="rh">How each robot reads the other\'s card</div>' + lines.join('') : '';
@@ -693,8 +703,14 @@ async function send(ev) {
   if (own && boards > own.boards) return fail(`${$('srcPaste').checked ? 'The pasted text' : 'The file'} holds ${own.boards} board${own.boards === 1 ? '' : 's'}; you asked for ${boards}.`);
   const seed = own ? '' : $('seed').value.trim();
   if (seed && !/^[A-Za-z0-9_-]{2,60}$/.test(seed)) { $('seed').focus(); return fail("A seed is 2-60 letters, digits, '-' or '_'."); }
+  const homeReads = readsChosen($('home').value), awayReads = readsChosen($('away').value);
+  if (homeReads === '' || awayReads === '') {
+    [...$('reads').querySelectorAll('select')].find(x => !x.value).focus();
+    return fail("Choose what the robot is told about the other's card.");
+  }
   if (!$('name').value.trim()) { $('name').focus(); return fail('Please give your name.'); }
   const body = {
+    homeReads, awayReads,
     home: $('home').value, away: $('away').value, boards, seed: seed || null,
     homeCard: $('homeCard').value || null, awayCard: $('awayCard').value || null,
     name: $('name').value, contact: $('contact').value, comment: $('comment').value,

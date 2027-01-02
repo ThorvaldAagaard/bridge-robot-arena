@@ -6,11 +6,6 @@
   "cards": [
     "Redoublet-Clubspeler"
   ],
-  "nearest": {
-    "Redoublet-Clubspeler": [
-      "SAYC"
-    ]
-  },
   "source": "The robot's own description, 2026-12-18: Clubspeler, the five-card-major system of the Dutch bridge federation",
   "leads": {
     "laterLengthFrom": null,

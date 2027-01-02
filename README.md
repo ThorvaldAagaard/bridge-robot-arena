@@ -211,8 +211,11 @@ They run on ordinary PCs and servers (`amd64`) and on ARM computers such as newe
    are told what.
 4. Press **Add to the list**, right below the answer. Only then can you choose the robot for a match.
 
-ABRA knows most of [the robots](docs/Robots.md) by what they call themselves. It then tells each of them which system its opponent plays, in
-the words that robot understands, and needs no settings from you. A robot it does not know is told the systems it says it can read.
+Each robot says which systems it plays and which it knows, so most robots need no settings from you. When a robot does not know the
+system its opponent plays, [ABRA asks you](#when-a-robot-does-not-know-the-opponents-card) what it is to be told.
+
+Does a robot say the wrong thing, or nothing, about its own system? Press **Change** beside *Plays* on its card. There you write the
+system it plays, what its opponents are told, and extra parameters for its server.
 
 **At once** on the card says how many matches may use the robot at the same time. A robot with an address for each room plays one
 match at a time until you say otherwise; any other robot has no limit. Set 1 for a slow one.
@@ -261,6 +264,18 @@ file that you can send to the robot's author.
 The page **Cards** shows, for two robots, the card each one plays, what each is told about the other, and whether that is the
 card the other really plays. It asks both robots first, as a match does, so it shows what will be sent. Choose a card for a robot
 to see the match with that card. Look for *different* and *none*: there a robot reads its opponents as something they do not play.
+
+### When a robot does not know the opponents' card
+
+ABRA tells each robot which card the opponents play, but only when that card is on the robot's own list. If it is not, ABRA asks
+before the match is put on the queue: choose the card on the list that is nearest, or *Nothing*. If ABRA has an idea, such as 21GF for a card
+called MyRobot-21GF, it is filled in, and you confirm it.
+
+The answer is kept in your own `data/match-control/card-matches.json`, so you are asked once for each card and robot. The page
+**Card matches** shows all answers, and there you can change, delete and add them. A visitor who asks for a match chooses in the same way, and you see the
+choice when you accept the request.
+
+If you write a robot yourself, let its server [name the nearest cards](docs/SeatRobotApi.md#say-who-you-are), and nobody is asked.
 
 ### Show a match that has been played
 

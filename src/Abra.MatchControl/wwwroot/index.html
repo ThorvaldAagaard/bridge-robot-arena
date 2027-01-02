@@ -13,7 +13,7 @@
 <body>
 <header>
   <h1>ABRA Match Control</h1>
-  <nav><a href="./" aria-current="page">Matches</a><a href="cards.html">Cards</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
+  <nav><a href="./" aria-current="page">Matches</a><a href="cards.html">Cards</a><a href="card-matches.html">Card matches</a><a href="engines.html">Robots</a><a href="past.html">Past matches</a><a id="liveLink" href="#" target="_blank" rel="noopener" hidden>Live page ↗</a></nav>
 </header>
 <main>
   <div class="stack">
@@ -241,6 +241,7 @@
   </div>
 </main>
 
+<script src="card-questions.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let engines = [], selected = null, logNext = 0, logFor = null;
@@ -411,27 +412,21 @@ function onSource() {
   $('pbnBox').hidden = !pbn; $('startBox').hidden = !pbn; $('genBox').hidden = pbn;
 }
 
-// How each side reads the other's card: true when both read it exactly (or by their own table),
-// or the operator confirms the weaker reading.
-// With `out`, the readings (both directions) are left in out.readings, or the error in out.error, for a dialog to show.
-async function cardsAligned(home, away, homeCard, awayCard, out = {}) {
+// How each side reads the other's card: true when both know it, or when it has been answered what they are told.
+async function cardsAligned(home, away, homeCard, awayCard) {
   let readings;
   try {
     readings = await api(`/api/alignment?home=${encodeURIComponent(home)}&away=${encodeURIComponent(away)}&homeCard=${encodeURIComponent(homeCard || '')}&awayCard=${encodeURIComponent(awayCard || '')}`);
-  } catch (e) { out.error = e.message; return confirm(`The card alignment could not be checked (${e.message}).\n\nQueue the match anyway?`); }
-  out.readings = readings;
-  const weak = readings.filter(r => ['nearest', 'generic', 'none'].includes(r.quality));
-  if (!weak.length) return true;
-  return confirm(`Not every side reads the other's card exactly:\n\n${weak.map(readingLine).join('\n\n')}\n\nQueue the match anyway?`);
+  } catch (e) { return confirm(`The cards could not be checked (${e.message}).\n\nQueue the match anyway?`); }
+  return askCards(readings);
 }
 // The Cards box of the One match form: one line per direction, its quality as a coloured tag.
-const QUALITY_CLASS = { exact: 'ok', table: 'ok', nearest: 'warn', generic: 'warn', none: 'bad', unchecked: 'note' };
+const QUALITY_CLASS = { exact: 'ok', saved: 'ok', nearest: 'warn', generic: 'warn', none: 'bad' }, QUALITY_TAG = { saved: 'as chosen', generic: 'general', none: 'not known', unlisted: 'not told' };
 function showCardMap(readings, box = $('cardMap')) {
   box.hidden = !readings.length;
   box.innerHTML ='<div class="rh">Cards: how each side reads the other</div>' + readings.map(r =>
-    `<div><span class="q ${QUALITY_CLASS[r.quality] || 'note'}">${esc(r.quality)}</span><b>${esc(r.reader)}</b> reads ${esc(r.opponent)}'s ${esc(r.card)} <span class="how">-- ${esc(r.how)}</span></div>`).join('');
+    `<div><span class="q ${QUALITY_CLASS[r.quality] || 'note'}">${esc(QUALITY_TAG[r.quality] || r.quality)}</span><b>${esc(r.reader)}</b> reads ${esc(r.opponent)}'s ${esc(r.card)} <span class="how">-- ${esc(r.how)}</span></div>`).join('');
 }
-function readingLine(r) { return `${r.reader} reads ${r.opponent}'s ${r.card}: ${r.quality.toUpperCase()} -- ${r.how}`; }
 
 // The next match is often in the same tournament and round: those fields are kept, and shown open so that nothing is sent
 // anywhere unseen. The teams, the carry-over and "last match" are this match's own.
@@ -565,10 +560,9 @@ async function rrSubmit(ev) {
   else { fd.delete('seed'); if (!$('rrPbn').files.length) { $('rrMsg').innerHTML = '<span class="bad">Choose a PBN file.</span>'; return; } }
   fd.delete('rrSource');
   const n = field.length * (field.length - 1) / 2;
-  // How each pairing reads the other's card: the weaker readings are listed before it is queued.
-  let weak = [];
-  try { weak = await api(`/api/alignment/field?engines=${encodeURIComponent(field.join(','))}`); } catch (e) { weak = [{ reader: '', opponent: '', card: '', quality: 'unchecked', how: e.message }]; }
-  if (weak.length && !confirm(`Not every pairing reads the other's card exactly:\n\n${weak.slice(0, 15).map(readingLine).join('\n')}${weak.length > 15 ? `\n... and ${weak.length - 15} more` : ''}\n\nGo on to queue the round robin?`)) return;
+  // The cards somebody must still answer for, in every pairing: asked in one go before it is queued.
+  try { if (!await askCards(await api(`/api/alignment/field?engines=${encodeURIComponent(field.join(','))}`))) return; }
+  catch (e) { if (!confirm(`The cards could not be checked (${e.message}).\n\nGo on to queue the round robin?`)) return; }
   const sentTo = fd.get('bridgerezEvent');
   if (!confirm(`Queue ${n} matches of ${$('rrBoards').value} boards (${field.map(f => f.replace(/=(.*)$/, ' ($1)')).join(', ')})?\n\n${$('rrPool').checked ? `They play at once, as far as the robots and this computer allow${$('rrStream').checked ? '; one at a time is on the live page' : ''}.` : 'They play one after another; a single match added later waits behind them.'}${sentTo ? `\n\nThey are sent to the BridgeRez event "${sentTo}", where everyone can see them.` : ''}`)) return;
   $('rrSubmit').disabled = true; $('rrMsg').textContent = '';
@@ -1019,9 +1013,11 @@ async function submitAccept(ev) {
   if (!x) return;
   const boards = Math.floor(+$('accBoards').value);
   if (!(boards >= 1 && boards <= 2000)) { $('accMsg').innerHTML = '<span class="bad">Boards must be 1-2000.</span>'; return; }
-  const weak = (accReadings || []).filter(r => ['nearest', 'generic', 'none'].includes(r.quality));
-  if (!accReadings && !confirm('The card alignment was not checked.\n\nQueue the match anyway?')) return;
-  if (weak.length && !confirm(`Not every side reads the other's card exactly:\n\n${weak.map(readingLine).join('\n\n')}\n\nQueue the match anyway?`)) return;
+  if (!accReadings && !confirm('The cards were not checked.\n\nQueue the match anyway?')) return;
+  // What the requester chose is filled in; the operator has the last word, and saves it.
+  const chosen = {};
+  for (const [r, told] of (accReadings || []).map((r, i) => [r, i ? x.awayReads : x.homeReads])) if (told) chosen[`${r.reader}\n${r.card}`] = told;
+  if (!await askCards(accReadings || [], chosen)) return;
   const fd = new FormData();
   fd.set('homeCard', $('accHomeCard').value);
   fd.set('awayCard', $('accAwayCard').value);

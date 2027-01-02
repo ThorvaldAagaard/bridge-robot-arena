@@ -9,23 +9,6 @@
     "CardBot-GIB-Team",
     "CardBot-21GF-Team"
   ],
-  "nearest": {
-    "CardBot-Brill": [
-      "Brill-21GF",
-      "GIB-BBO",
-      "BEN-21GF"
-    ],
-    "CardBot-GIB-Team": [
-      "GIB-BBO",
-      "Brill-21GF",
-      "BEN-21GF"
-    ],
-    "CardBot-21GF-Team": [
-      "Brill-21GF",
-      "GIB-BBO",
-      "BEN-21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

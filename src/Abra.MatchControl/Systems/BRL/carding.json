@@ -9,16 +9,6 @@
     "BRL-Sayc",
     "STARK-PFSP"
   ],
-  "nearest": {
-    "BRL-Sayc": [
-      "WBridge5-Sayc",
-      "SAYC"
-    ],
-    "STARK-PFSP": [
-      "BRL-Sayc",
-      "SAYC"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": null,

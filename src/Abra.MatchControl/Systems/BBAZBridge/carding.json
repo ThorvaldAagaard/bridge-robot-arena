@@ -6,12 +6,6 @@
   "cards": [
     "BBA-ZBridge"
   ],
-  "nearest": {
-    "BBA-ZBridge": [
-      "BBA-21GF",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

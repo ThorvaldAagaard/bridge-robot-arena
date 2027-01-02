@@ -7,6 +7,6 @@
     <Compile Include="../Shared/SharedMatch.cs" Link="Shared/SharedMatch.cs" />
     <InternalsVisibleTo Include="Abra.MatchControl.Tests" />
     <Content Update="engines.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Update="Systems/**/carding.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Remove="Systems/**" />
   </ItemGroup>
 </Project>

@@ -7,11 +7,6 @@
   "cards": [
     "GIB-BBO"
   ],
-  "nearest": {
-    "GIB-BBO": [
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

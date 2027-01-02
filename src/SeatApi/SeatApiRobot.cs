@@ -991,8 +991,8 @@ namespace SeatApi
             if (string.IsNullOrWhiteSpace(name)) return;
             // A card name and its old alias (GIB-BBO / 21GF-GIB) are one system: sent in the spelling the
             // server lists, so a server that lists only the old names keeps working (SeatApiCardNames). A card
-            // the server does not list goes as its generic system when it lists that (LIA-21GF -> 21GF).
-            string? match = SeatApi.SeatApiCardNames.AdvertisedOrFamily(name, advertised);
+            // the server does not list is not sent: who starts the match says what it is told instead.
+            string? match = SeatApi.SeatApiCardNames.Advertised(name, advertised);
             if (match != null) result.Add($"{parameter}={Uri.EscapeDataString(match)}");
         }
 

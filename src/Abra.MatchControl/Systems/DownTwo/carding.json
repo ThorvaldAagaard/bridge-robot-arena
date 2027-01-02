@@ -6,12 +6,6 @@
   "cards": [
     "DownTwo-21GF"
   ],
-  "nearest": {
-    "DownTwo-21GF": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

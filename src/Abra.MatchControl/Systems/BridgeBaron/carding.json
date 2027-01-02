@@ -6,12 +6,6 @@
   "cards": [
     "BridgeBaron"
   ],
-  "nearest": {
-    "BridgeBaron": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

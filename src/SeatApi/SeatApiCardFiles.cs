@@ -142,31 +142,6 @@ namespace SeatApi
             && name.Trim().All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '+' or '.')
             && !name.Contains("..", StringComparison.Ordinal);
 
-        /// <summary>
-        /// Every card's <c>"nearest"</c> chain in the <c>carding.json</c> files under <paramref
-        /// name="systemsDir"/>: what a robot that cannot read the card is told instead, in order. Empty when the
-        /// folder is not there. A file that does not parse is skipped.
-        /// </summary>
-        public static Dictionary<string, IReadOnlyList<string>> NearestChains(string? systemsDir)
-        {
-            var chains = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
-            if (string.IsNullOrWhiteSpace(systemsDir) || !Directory.Exists(systemsDir)) return chains;
-            foreach (string file in Directory.EnumerateDirectories(systemsDir).Select(d => Path.Combine(d, "carding.json")).Where(File.Exists)
-                         .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-                    if (!doc.RootElement.TryGetProperty("nearest", out var nearest) || nearest.ValueKind != JsonValueKind.Object) continue;
-                    foreach (var card in nearest.EnumerateObject())
-                        if (card.Value.ValueKind == JsonValueKind.Array)
-                            chains[card.Name] = card.Value.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
-                }
-                catch (Exception ex) when (ex is JsonException or IOException) { }
-            }
-            return chains;
-        }
-
         private static (List<string> Cards, List<string> Robots, string? System) Names(string file)
         {
             try

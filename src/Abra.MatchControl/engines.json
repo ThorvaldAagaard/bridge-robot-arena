@@ -7,6 +7,9 @@
 //   url        its server; closedUrl = a second server for the Closed room, if it needs one. A robot on the same
 //              computer as Docker is http://host.docker.internal:<port>, not localhost
 //   tokenEnv   the environment variable holding its bearer token, if it wants one
+//   plays      the card it plays when none is chosen, where its server says another or none
+//   toldAs     the card its opponents are told it plays, where that is not the one above
+//   params     extra parameters in every request to it, e.g. { "samples": "20" }
 //   hours      when it may play, e.g. "06:00-12:00"; leave out for always
 [
   { "name": "Robot A", "kind": "seatapi", "system": "SAYC", "url": "http://robot-a:9001" },

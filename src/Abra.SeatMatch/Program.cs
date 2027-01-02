@@ -1621,7 +1621,7 @@ namespace Abra.SeatMatch
             {
                 string check = opponentsPlay == null ? ""
                     : SeatApi.SeatApiCardNames.Same(reads.Card, opponentsPlay) ? " -- the card they play"
-                    : string.Equals(SeatApi.SeatApiCardNames.Family(opponentsPlay), reads.Card, StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(SeatApi.SeatApiCardNames.GenericByName(opponentsPlay), reads.Card, StringComparison.OrdinalIgnoreCase)
                         ? $" -- the generic {reads.Card}; they play {opponentsPlay}"
                         : $" -- they play {opponentsPlay}";
                 yield return Line("Reads", $"{opponents.Name} as {reads.Card}{Told(reads)}{check}");
@@ -1968,13 +1968,13 @@ namespace Abra.SeatMatch
         /// </summary>
         private const int DefaultTimePerBoardSeconds = 120;
 
-        private static readonly string[] KnownFlags =
+        internal static readonly string[] KnownFlags =
         {
             "--help", "-h", "-v", "--verbose",
             "--boards", "--first", "--pbn", "--start", "--out", "--results-json",
-            "--home", "--home-kind", "--home-name", "--home-system", "--home-engine", "--home-param", "--home-shared-system", "--home-shared-carding", "--home-own-carding", "--home-reads-carding",
-            "--away", "--away-kind", "--away-name", "--away-system", "--away-engine", "--away-param", "--away-shared-system", "--away-shared-carding", "--away-own-carding", "--away-reads-carding",
-            "--home-closed", "--away-closed", "--home-play", "--away-play", "--home-token-env", "--away-token-env", "--home-withhold-alerts", "--away-withhold-alerts", "--home-card-chosen", "--away-card-chosen",
+            "--home", "--home-kind", "--home-name", "--home-system", "--home-engine", "--home-param", "--home-shared-system", "--home-shared-carding", "--home-own-carding", "--home-reads-carding", "--home-reads-system",
+            "--away", "--away-kind", "--away-name", "--away-system", "--away-engine", "--away-param", "--away-shared-system", "--away-shared-carding", "--away-own-carding", "--away-reads-carding", "--away-reads-system",
+            "--home-closed", "--away-closed", "--home-play", "--away-play", "--home-token-env", "--away-token-env", "--home-withhold-alerts", "--away-withhold-alerts", "--home-card-chosen", "--away-card-chosen", "--home-told-nothing", "--away-told-nothing",
 
             "--single-room", "--parallel-rooms", "--independent-rooms", "--entrant-seat", "--field-scoring", "--archive", "--no-explanations", "--timeout", "--time-per-board",
             "--stop-on-error", "--pause-file", "--no-pause-key", "--no-replay-prompt", "--pause-on-failure", "--resume", 
@@ -1986,11 +1986,11 @@ namespace Abra.SeatMatch
             "--bridgerez", "--bridgerez-token-env", "--bridgerez-reset", "--bridgerez-no-final", "--bridgerez-home-name", "--bridgerez-away-name", "--tournament", "--round", "--stage",
         };
 
-        private static readonly string[] FlagsTakingValue =
+        internal static readonly string[] FlagsTakingValue =
         {
             "--boards", "--first", "--pbn", "--start", "--out", "--results-json",
-            "--home", "--home-kind", "--home-name", "--home-system", "--home-engine", "--home-param", "--home-shared-system", "--home-shared-carding", "--home-own-carding", "--home-reads-carding",
-            "--away", "--away-kind", "--away-name", "--away-system", "--away-engine", "--away-param", "--away-shared-system", "--away-shared-carding", "--away-own-carding", "--away-reads-carding",
+            "--home", "--home-kind", "--home-name", "--home-system", "--home-engine", "--home-param", "--home-shared-system", "--home-shared-carding", "--home-own-carding", "--home-reads-carding", "--home-reads-system",
+            "--away", "--away-kind", "--away-name", "--away-system", "--away-engine", "--away-param", "--away-shared-system", "--away-shared-carding", "--away-own-carding", "--away-reads-carding", "--away-reads-system",
             "--home-closed", "--away-closed", "--home-play", "--away-play", "--home-token-env", "--away-token-env",
 
             "--timeout", "--time-per-board", "--pause-file", "--service-logs", "--entrant-seat", "--resume",
@@ -2017,7 +2017,8 @@ namespace Abra.SeatMatch
             var awayParams = new List<string>();
             string? homeTokenEnv = null, awayTokenEnv = null;
             bool homeWithholdAlerts = false, awayWithholdAlerts = false;
-            bool homeCardChosen = false, awayCardChosen = false;
+            bool homeCardChosen = false, awayCardChosen = false, homeToldNothing = false, awayToldNothing = false;
+            string? homeReadsSystem = null, awayReadsSystem = null;
             string? homeShared = null, awayShared = null, homeSharedCarding = null, awaySharedCarding = null;
             string? homeOwnCarding = null, awayOwnCarding = null, homeReadsCarding = null, awayReadsCarding = null;
 
@@ -2046,6 +2047,8 @@ namespace Abra.SeatMatch
                     case "--home-shared-carding": homeSharedCarding = CliArgs.RequireValue(args, ref i); break;
                     case "--home-own-carding": homeOwnCarding = CliArgs.RequireValue(args, ref i); break;
                     case "--home-reads-carding": homeReadsCarding = CliArgs.RequireValue(args, ref i); break;
+                    case "--home-reads-system": homeReadsSystem = CliArgs.RequireValue(args, ref i); break;
+                    case "--home-told-nothing": homeToldNothing = true; break;
                     case "--home-closed": (o.HomeClosedUrl, o.HomeClosedPartnerUrl) = SeatUrls("--home-closed", CliArgs.RequireValue(args, ref i)); break;
                     case "--home-play": (o.HomePlayUrl, o.HomePlayPartnerUrl) = SeatUrls("--home-play", CliArgs.RequireValue(args, ref i)); break;
                     case "--home-token-env": homeTokenEnv = CliArgs.RequireValue(args, ref i); break;
@@ -2064,6 +2067,8 @@ namespace Abra.SeatMatch
                     case "--away-shared-carding": awaySharedCarding = CliArgs.RequireValue(args, ref i); break;
                     case "--away-own-carding": awayOwnCarding = CliArgs.RequireValue(args, ref i); break;
                     case "--away-reads-carding": awayReadsCarding = CliArgs.RequireValue(args, ref i); break;
+                    case "--away-reads-system": awayReadsSystem = CliArgs.RequireValue(args, ref i); break;
+                    case "--away-told-nothing": awayToldNothing = true; break;
                     case "--away-closed": (o.AwayClosedUrl, o.AwayClosedPartnerUrl) = SeatUrls("--away-closed", CliArgs.RequireValue(args, ref i)); break;
                     case "--away-play": (o.AwayPlayUrl, o.AwayPlayPartnerUrl) = SeatUrls("--away-play", CliArgs.RequireValue(args, ref i)); break;
                     case "--away-token-env": awayTokenEnv = CliArgs.RequireValue(args, ref i); break;
@@ -2352,6 +2357,8 @@ namespace Abra.SeatMatch
                 WithholdAlerts = homeWithholdAlerts,
                 OwnCarding = homeOwnCarding,
                 ReadsOpponentsAsCarding = homeReadsCarding,
+                ReadsOpponentsAsSystem = homeReadsSystem,
+                ToldNothing = homeToldNothing,
                 CardChosen = homeCardChosen,
             };
             o.Away = new TeamSpec
@@ -2373,6 +2380,8 @@ namespace Abra.SeatMatch
                 WithholdAlerts = awayWithholdAlerts,
                 OwnCarding = awayOwnCarding,
                 ReadsOpponentsAsCarding = awayReadsCarding,
+                ReadsOpponentsAsSystem = awayReadsSystem,
+                ToldNothing = awayToldNothing,
                 CardChosen = awayCardChosen,
             };
 
@@ -2475,6 +2484,8 @@ deal is held by each side in turn. Every --home-* flag below has an identical --
                       Brill team playing Brill, else none; the carding defaults to the system's name
   --home-own-carding <name>    what its server is told as ourCarding, when not the shared name
   --home-reads-carding <name>  what its server is told as theirCarding, when not the opponents' shared name
+  --home-reads-system <name>   what its server is told as theirSystem, when not the opponents' shared name
+  --home-told-nothing          its server is not told what the opponents play
   --home-card-chosen  the --home-shared-system card was chosen for this match: play it even when the
                       server's GET / answer prefers another card of its own
   --home-engine-config <file>

@@ -6,11 +6,6 @@
   "cards": [
     "MicroBridge"
   ],
-  "nearest": {
-    "MicroBridge": [
-      "SAYC"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

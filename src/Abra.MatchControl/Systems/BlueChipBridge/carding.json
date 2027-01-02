@@ -6,11 +6,6 @@
   "cards": [
     "BlueChip-Sayc"
   ],
-  "nearest": {
-    "BlueChip-Sayc": [
-      "SAYC"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

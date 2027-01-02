@@ -6,11 +6,6 @@
   "cards": [
     "Robo-Sayc"
   ],
-  "nearest": {
-    "Robo-Sayc": [
-      "SAYC"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

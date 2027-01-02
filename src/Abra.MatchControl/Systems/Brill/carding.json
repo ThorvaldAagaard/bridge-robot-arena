@@ -7,12 +7,6 @@
   "cards": [
     "Brill-21GF"
   ],
-  "nearest": {
-    "Brill-21GF": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

@@ -164,6 +164,7 @@ Programs can read that too, and [Cadabra](../src/Cadabra/README.md) compares it 
 | `playsSystems` | The systems you can play. Whoever starts a match can choose one |
 | `readsSystems` | The opponents' systems you know. You are told their system only if it is listed here |
 | `cardings` | The leads and signals you know by name |
+| `nearest` | For a system of your own, the systems most like it, best first: `{"MyRobot-21GF": ["GIB-BBO", "21GF"]}`. An opponent that does not know your system is told the first one it knows. Without it, the organiser must choose |
 | `defaults` | What you play when nobody chooses |
 | `players` | `true`: you want to know who sits where |
 | `match` | `true`: you want to be told when a match starts and ends |

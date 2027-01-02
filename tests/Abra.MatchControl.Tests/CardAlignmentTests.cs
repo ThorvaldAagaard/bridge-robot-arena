@@ -3,155 +3,211 @@ using Xunit;
 namespace Abra.MatchControl.Tests
 {
     /// <summary>
-    /// How one team reads the other's card: the card, else the first card of its nearest chain the reader lists,
-    /// else its generic system, else nothing -- and what TeamArguments.For tells it.
+    /// What a robot is told about its opponents' card: the card, where its server lists it; else what was answered, or what the
+    /// opponents' server says is near; else somebody is asked. And what TeamArguments.For makes of it for SeatMatch.
     /// </summary>
-    [Collection("CardAlignment")]   // sets the static nearest chains
+    [Collection("CardAlignment")]   // some tests set the static hooks of TeamArguments
     public class CardAlignmentTests : IDisposable
     {
-        private static readonly Dictionary<string, IReadOnlyList<string>> Chains = new(StringComparer.OrdinalIgnoreCase)
+        private readonly string _dir = Directory.CreateTempSubdirectory("abra-cards-").FullName;
+        public void Dispose()
         {
-            ["DownTwo-21GF"] = new[] { "GIB-BBO", "21GF" },
-            ["Brill-21GF"] = new[] { "GIB-BBO", "21GF" },
-            ["BBA-Sayc"] = new[] { "SAYC" },
-            ["Shark-Sayc"] = new[] { "21GF" },
-        };
+            TeamArguments.AdvertisedDefault = _ => null;
+            TeamArguments.StatedNearest = (_, _) => Array.Empty<string>();
+            Directory.Delete(_dir, true);
+        }
 
-        public CardAlignmentTests() => CardAlignment.Nearest = c => Chains.TryGetValue(c, out var chain) ? chain : Array.Empty<string>();
-        public void Dispose() => CardAlignment.Nearest = _ => Array.Empty<string>();
-
-        private static EngineDef Author(string name) => new() { Name = name, Kind = "seatapi", System = "X", Url = "http://a" };
-        private static readonly EngineDef DownTwo = new() { Name = "DownTwo", Kind = "seatapi", System = "DownTwo", Url = "http://d" };
-        private static readonly EngineDef Shark = new() { Name = "PowerShark", Kind = "seatapi", System = "Shark", Url = "http://s", ClosedUrl = "http://s2" };
-        private static readonly EngineDef Bba = new() { Name = "BBA", Kind = "seatapi", System = "BBA", Url = "http://b", ClosedUrl = "http://b2" };
-        private static readonly EngineDef Brill = new() { Name = "Brill", Kind = "brill", Url = "http://br" };
-        private static readonly EngineDef Lia = new() { Name = "Lia", Kind = "lia", Reads = "lia", Url = "http://l" };
-        private static readonly EngineDef Ben = new() { Name = "BEN", Kind = "ben", System = "BEN-21GF", Reads = "ben", Url = "http://be" };
-
-        private static readonly EngineReads Tm = new(new[] { "Brill-21GF", "GIB-BBO", "BBA-21GF", "21GF", "Robo-Sayc", "Shark-Sayc" }, true);
-
-        private static string? ParamValue(List<string> args, string key)
+        private static EngineDef Robot(string name, string system = "SAYC") => new() { Name = name, Kind = "seatapi", System = system, Url = "http://h" };
+        private static readonly EngineDef Brill = new() { Name = "Brill", Kind = "brill", Url = "http://b" };
+        private static EngineReads Lists(params string[] names) => new(names, false);
+        private EngineReads Lists(CardMatches matches, params string[] names) => new(names, false, null, matches);
+        private CardMatches Answered(params (string Reader, string Card, string Told)[] answers)
         {
-            for (int i = 0; i + 1 < args.Count; i++)
-                if (args[i].EndsWith("-param") && args[i + 1].StartsWith(key + "=")) return args[i + 1][(key.Length + 1)..];
-            return null;
+            foreach (var (reader, card, told) in answers) CardMatches.Save(_dir, reader, card, told);
+            return CardMatches.Load(_dir);
+        }
+        private static string? Value(List<string> args, string flag) => args.IndexOf(flag) is >= 0 and var i ? args[i + 1] : null;
+        private static string? Param(List<string> args, string key) => args.FirstOrDefault(a => a.StartsWith(key + "="))?[(key.Length + 1)..];
+
+        [Fact]
+        public void A_card_the_server_lists_is_told_as_it_is()
+        {
+            var reads = Lists("GIB-BBO", "Brill-21GF");
+            var r = CardAlignment.For(Robot("Reader"), Brill, null, reads);
+            Assert.Equal(("exact", "Brill-21GF", false), (r.Quality, r.Told, r.Asks));
+            // SeatMatch sends it: nothing to add.
+            var args = TeamArguments.For("home", Robot("Reader"), Brill, reads: reads);
+            Assert.DoesNotContain("--home-reads-system", args);
+            Assert.DoesNotContain("--home-told-nothing", args);
         }
 
         [Fact]
-        public void A_server_that_lists_the_card_reads_it_exactly()
+        public void A_server_that_lists_an_older_name_of_the_card_is_told_that_name()
+            => Assert.Equal(("exact", "21GF-GIB"), (CardAlignment.For(Robot("Reader"), Robot("Other", "GIB-BBO"), null, Lists("21GF-GIB")) is var r ? r.Quality : "", r.Told));
+
+        /// <summary>The system at the end of a card's name is only a guess, so it is used but confirmed.</summary>
+        [Theory]
+        [InlineData("NewRobot-21GF", "21GF")]
+        [InlineData("NewRobot-Sayc", "SAYC")]
+        [InlineData("NewRobot-PolishClub", "POLISH")]
+        [InlineData("New-Robot-Precision", "PRECISION")]
+        [InlineData("NewRobot-Natural", null)]
+        [InlineData("NewRobot", null)]
+        public void A_card_it_does_not_list_is_asked_about(string card, string? general)
         {
-            var r = CardAlignment.For(Author("Reader"), Shark, "Brill-21GF", new EngineReads(new[] { "Brill-21GF", "GIB-BBO" }, false));
-            Assert.Equal(("exact", "Brill-21GF"), (r.Quality, r.Told));
-            Assert.False(r.Weak);
+            var reads = Lists("GIB-BBO", "21GF", "SAYC", "ACOL", "SEF", "PRECISION", "POLISH");
+            var r = CardAlignment.For(Robot("Reader"), Robot("New", card), null, reads);
+            Assert.True(r.Asks);
+            Assert.Equal((general == null ? "none" : "generic", general, general), (r.Quality, r.Told, r.Suggest));
+            var args = TeamArguments.For("home", Robot("Reader"), Robot("New", card), reads: reads);
+            Assert.Equal(general, Value(args, "--home-reads-system"));
+            Assert.Equal(general == null, args.Contains("--home-told-nothing"));
         }
 
         [Fact]
-        public void A_server_without_the_card_is_told_the_nearest_it_lists()
+        public void A_general_name_is_matched_only_as_itself()
+            => Assert.Equal("none", CardAlignment.For(Robot("Reader"), Robot("Other", "SAYC"), null, Lists("Robo-Sayc")).Quality);
+
+        [Fact]
+        public void An_answer_is_used_from_then_on()
         {
-            // DownTwo's own card: the reader lists GIB-BBO, its nearest -- which is also its family, so SeatMatch picks
-            // it alone and nothing is set by hand.
-            var reads = new EngineReads(new[] { "GIB-BBO", "SAYC" }, false);
-            var r = CardAlignment.For(Author("Reader"), DownTwo, null, reads);
-            Assert.Equal(("nearest", "GIB-BBO"), (r.Quality, r.Told));
-            Assert.True(r.Weak);
-            Assert.Null(ParamValue(TeamArguments.For("home", Author("Reader"), DownTwo, null, null, reads), "theirSystem"));
+            var matches = Answered(("Reader", "New-Natural", "ACOL"));
+            var reads = Lists(matches, "ACOL", "GIB-BBO");
+            var r = CardAlignment.For(Robot("Reader"), Robot("New", "New-Natural"), null, reads);
+            Assert.Equal(("saved", "ACOL", false), (r.Quality, r.Told, r.Asks));
+            Assert.Equal("ACOL", Value(TeamArguments.For("away", Robot("Reader"), Robot("New", "New-Natural"), reads: reads), "--away-reads-system"));
+            // The answer is for the card: the same robot on another card is asked about again.
+            Assert.True(CardAlignment.For(Robot("Reader"), Robot("New", "New-Precision"), null, reads).Asks);
         }
 
         [Fact]
-        public void The_nearest_card_is_set_by_hand_where_SeatMatch_would_send_nothing()
+        public void An_answer_can_be_to_tell_nothing_and_goes_before_an_exact_match()
         {
-            // Brill-21GF has no family: SeatMatch alone sends nothing to a reader that lists only GIB-BBO.
-            var reads = new EngineReads(new[] { "GIB-BBO" }, false);
-            Assert.Equal("GIB-BBO", ParamValue(TeamArguments.For("home", Author("Reader"), Brill, null, null, reads), "theirSystem"));
+            var matches = Answered(("Reader", "New-21GF", ""), ("Reader", "GIB-BBO", "GIB-21GF"));
+            var nothing = CardAlignment.For(Robot("Reader"), Robot("New", "New-21GF"), null, Lists(matches, "21GF"));
+            Assert.Equal(("saved", null, false), (nothing.Quality, nothing.Told, nothing.Asks));
+            Assert.Contains("--home-told-nothing", TeamArguments.For("home", Robot("Reader"), Robot("New", "New-21GF"), reads: Lists(matches, "21GF")));
+            Assert.Equal("GIB-21GF", CardAlignment.For(Robot("Reader"), Robot("Gib", "GIB-BBO"), null, Lists(matches, "GIB-BBO", "GIB-21GF")).Told);
+        }
+
+        /// <summary>A server answers 400 to a name it does not list, so an answer it has dropped is not sent: it is asked again.</summary>
+        [Fact]
+        public void An_answer_the_server_no_longer_lists_is_asked_about_again()
+        {
+            var matches = Answered(("Reader", "New", "ACOL"));
+            var r = CardAlignment.For(Robot("Reader"), Robot("New", "New"), null, Lists(matches, "GIB-BBO"));
+            Assert.Equal(("none", null, true), (r.Quality, r.Told, r.Asks));
         }
 
         [Fact]
-        public void A_Brill_team_is_not_sent_its_Systems_folder_as_theirSystem()
+        public void What_another_robot_is_told_is_only_suggested()
         {
-            // SeatMatch has Brill read the opponent by the other side's --away-system; "Systems/WBridge5" is no shared
-            // name, and was a 400 at match start.
-            var wb5 = new EngineDef { Name = "WBridge5", Kind = "seatapi", System = "WBridge5", Url = "http://w" };
-            var reads = new EngineReads(new[] { "Brill-21GF", "WBridge5-Sayc" }, false);
-            Assert.Null(ParamValue(TeamArguments.For("home", Brill, wb5, null, null, reads), "theirSystem"));
+            var matches = Answered(("A", "New", "SAYC"), ("B", "New", "SAYC"), ("C", "New", "GIB-BBO"), ("D", "New", ""));
+            var r = CardAlignment.For(Robot("Reader"), Robot("New", "New"), null, Lists(matches, "SAYC", "GIB-BBO"));
+            Assert.Equal(("none", null, "GIB-BBO", true), (r.Quality, r.Told, r.Suggest, r.Asks));   // a robot's card before a general name
+            Assert.Equal("SAYC", CardAlignment.For(Robot("Reader"), Robot("New", "New"), null, Lists(matches, "SAYC")).Suggest);
+        }
+
+        /// <summary>A robot's author knows best what its card is near to, so that is used without asking.</summary>
+        [Fact]
+        public void The_opponents_server_may_say_which_cards_are_near()
+        {
+            var robot = Robot("New", "New-21GF");
+            var cards = new EngineCards();
+            cards.Learn(robot, EngineCards.ReadAnswer("{\"playsSystems\":[\"New-21GF\",\"New-Two\"],\"nearest\":{\"New-21GF\":[\"Other-21GF\",\"GIB-BBO\"],\"New-Two\":\"SAYC\"}}")!);
+            TeamArguments.StatedNearest = cards.NearestOf;
+            var r = CardAlignment.For(Robot("Reader"), robot, null, Lists("21GF", "GIB-BBO", "SAYC"));
+            Assert.Equal(("nearest", "GIB-BBO", false), (r.Quality, r.Told, r.Asks));
+            Assert.Equal("SAYC", CardAlignment.For(Robot("Reader"), robot, "New-Two", Lists("21GF", "SAYC")).Told);
         }
 
         [Fact]
-        public void A_generic_name_is_matched_only_as_itself()
+        public void What_its_opponents_are_told_can_be_set_for_a_robot()
         {
-            // BBA-Sayc's chain is SAYC: a list with Robo-Sayc but no SAYC reads nothing, not RoboBridge's card.
-            var r = CardAlignment.For(Author("Reader"), Bba, "BBA-Sayc", new EngineReads(new[] { "Robo-Sayc" }, false));
-            Assert.Equal("none", r.Quality);
-            var g = CardAlignment.For(Author("Reader"), Bba, "BBA-Sayc", new EngineReads(new[] { "sayc" }, false));
-            Assert.Equal(("generic", "sayc"), (g.Quality, g.Told));
+            var novel = new EngineDef { Name = "Novel", Kind = "seatapi", System = "Team", ToldAs = "Novel", Url = "http://h" };
+            Assert.Equal("Novel", CardAlignment.For(Robot("Reader"), novel, null, Lists("Team", "Novel")).Told);
+            Assert.Equal("Team", CardAlignment.For(Robot("Reader"), novel, null, Lists("Team")).Told);
+            Assert.Equal("Two", CardAlignment.For(Robot("Reader"), novel, "Two", Lists("Novel", "Two")).Told);   // a chosen card is that card
         }
 
         [Fact]
-        public void A_table_manager_robot_is_told_SAYC_as_Robo_Sayc()
+        public void A_server_that_lists_nothing_is_told_nothing_or_what_was_written_for_it()
         {
-            // Abra.TmSeatApi lists robots' cards, not SAYC: without this BBA-Sayc was read by the players' names.
-            var r = CardAlignment.For(Shark, Bba, "BBA-Sayc", Tm);
-            Assert.Equal(("generic", "Robo-Sayc", "RoboBridge"), (r.Quality, r.Told, r.Robot));
-            Assert.Equal("Robo-Sayc", ParamValue(TeamArguments.For("home", Shark, Bba, null, "BBA-Sayc", Tm), "opponentCard"));
-            // One that does list SAYC is told SAYC.
-            Assert.Equal("SAYC", CardAlignment.For(Shark, Bba, "BBA-Sayc", new EngineReads(new[] { "Robo-Sayc", "SAYC" }, true)).Told);
+            var reader = Robot("Reader");
+            var none = CardAlignment.For(reader, Robot("New", "New"), null, new EngineReads(null, false));
+            Assert.Equal(("unlisted", null, false), (none.Quality, none.Told, none.Asks));
+
+            var reads = new EngineReads(null, false, null, Answered(("Reader", "New", "its_word / UDCA"), ("Reader", "Other", "word")));
+            var args = TeamArguments.For("home", reader, Robot("New", "New"), reads: reads);
+            Assert.Equal(("its_word", "UDCA"), (Param(args, "theirSystem"), Param(args, "theirCarding")));
+            Assert.Null(Param(TeamArguments.For("home", reader, Robot("Other", "Other"), reads: reads), "theirCarding"));
+        }
+
+        /// <summary>opponentCard is Abra.TmSeatApi's own parameter, so only a Table Manager robot is sent it; told nothing, it goes by the names.</summary>
+        [Fact]
+        public void A_Table_Manager_robot_is_told_by_opponentCard()
+        {
+            var tm = new EngineReads(new[] { "GIB-BBO" }, true);
+            Assert.Equal("GIB-BBO", Param(TeamArguments.For("home", Robot("Tm"), Robot("Gib", "GIB-BBO"), reads: tm), "opponentCard"));
+            Assert.Null(Param(TeamArguments.For("home", Robot("Tm"), Robot("New", "New"), reads: tm), "opponentCard"));
+            Assert.Null(Param(TeamArguments.For("home", Robot("Tm"), Robot("Gib", "GIB-BBO"), reads: Lists("GIB-BBO")), "opponentCard"));
         }
 
         [Fact]
-        public void A_table_manager_robot_reads_a_default_card_by_player_name_and_a_chosen_one_by_opponentCard()
+        public void Their_leads_and_signals_are_told_by_their_own_card_else_by_the_one_told()
         {
-            var byName = CardAlignment.For(Bba, Shark, null, Tm);
-            Assert.Equal("table", byName.Quality);
-            Assert.Null(ParamValue(TeamArguments.For("home", Bba, Shark, null, null, Tm), "opponentCard"));
-
-            var chosen = CardAlignment.For(Bba, Shark, "Brill-21GF", Tm);
-            Assert.Equal(("exact", "Brill-21GF", "Brill"), (chosen.Quality, chosen.Told, chosen.Robot));
-            Assert.Equal("Brill-21GF", ParamValue(TeamArguments.For("home", Bba, Shark, null, "Brill-21GF", Tm), "opponentCard"));
+            var matches = Answered(("Reader", "New", "ACOL"));
+            EngineReads Cardings(params string[] cardings) => new(new[] { "ACOL" }, false, cardings, matches);
+            Assert.Null(Value(TeamArguments.For("home", Robot("Reader"), Robot("New", "New"), reads: Cardings("New", "ACOL")), "--home-reads-carding"));   // SeatMatch sends it
+            Assert.Equal("ACOL", Value(TeamArguments.For("home", Robot("Reader"), Robot("New", "New"), reads: Cardings("ACOL")), "--home-reads-carding"));
+            Assert.Null(Value(TeamArguments.For("home", Robot("Reader"), Robot("New", "New"), reads: Cardings("SAYC")), "--home-reads-carding"));
         }
 
+        /// <summary>A Brill team reads by its model (--away-system); theirSystem or any of these beside it is refused by its server.</summary>
         [Fact]
-        public void Brill_reads_a_chosen_card_with_the_nearest_system_it_has()
+        public void A_Brill_team_reads_by_its_models_and_is_told_nothing_else()
         {
-            var r = CardAlignment.For(Brill, Bba, "BBA-Sayc", new EngineReads(null, false));
-            // BBA-Sayc -> SAYC, which is Robo-Sayc's old name: Brill's model of it is RoboBridge's.
-            Assert.Equal(("Systems/RoboBridge", "generic"), (r.Told, r.Quality));
-            var args = TeamArguments.For("away", Bba, Brill, "BBA-Sayc", null, Tm);
-            Assert.Equal("RoboBridge", args[args.IndexOf("--away-system") + 1]);
+            var args = TeamArguments.For("home", Brill, Robot("New", "New"), reads: Lists("GIB-BBO"));
+            Assert.DoesNotContain(args, a => a.StartsWith("theirSystem=") || a is "--home-told-nothing" or "--home-reads-system" or "--home-reads-carding");
+            Assert.False(CardAlignment.For(Brill, Robot("New", "New"), null, Lists("GIB-BBO")).Asks);
         }
 
+        /// <summary>SeatMatch refuses an argument it does not know, and the match does not start.</summary>
         [Fact]
-        public void A_robot_keyed_reader_is_told_by_its_table_for_the_chosen_cards_robot()
+        public void SeatMatch_accepts_every_argument_it_is_given()
         {
-            var r = CardAlignment.For(Lia, Shark, "Brill-21GF", new EngineReads(null, false));
-            Assert.Equal(("exact", "Brill"), (r.Quality, r.Robot));
-            var args = TeamArguments.For("home", Lia, Shark, null, "Brill-21GF", new EngineReads(null, false));
-            Assert.Equal(TeamArguments.LiaCard("Brill").System, ParamValue(args, "system_{their}"));
-        }
-
-        [Fact]
-        public void BEN_is_told_the_nearest_card_it_lists_for_a_chosen_card()
-        {
-            var reads = new EngineReads(new[] { "BEN-21GF", "GIB-BBO", "Brill-21GF" }, false);
-            var args = TeamArguments.For("home", Ben, Shark, null, "Brill-21GF", reads);
-            Assert.Equal("Brill-21GF", ParamValue(args, "theirSystem"));
-            // Its default card: BEN's own table, as before.
-            Assert.Equal(TeamArguments.BenReadName(Shark), ParamValue(TeamArguments.For("home", Ben, Shark, null, null, reads), "theirSystem"));
+            var matches = Answered(("Reader", "New", "ACOL"), ("Reader", "Off", ""), ("Writes", "New", "word / UDCA"));
+            var readers = new (EngineDef Engine, EngineReads Reads)[]
+            {
+                (new() { Name = "Reader", Kind = "seatapi", System = "SAYC", Plays = "New", ToldAs = "X", Url = "http://h", ClosedUrl = "http://i", TokenEnv = "T", WithholdAlerts = true, Params = new() { ["a"] = "b" } },
+                    new(new[] { "ACOL" }, true, new[] { "ACOL" }, matches)),
+                (Robot("Writes"), new(null, false, null, matches)),
+                (Brill, Lists("ACOL")),
+            };
+            foreach (string side in new[] { "home", "away" })
+                foreach (var (engine, reads) in readers)
+                    foreach (string card in new[] { "New", "Off", "Unknown" })
+                    {
+                        var args = TeamArguments.For(side, engine, Robot("Other", card), "GIB-BBO", reads: reads);
+                        for (int i = 0; i < args.Count; i++)
+                        {
+                            Assert.Contains(args[i], SeatMatch.Program.KnownFlags);
+                            if (SeatMatch.Program.FlagsTakingValue.Contains(args[i])) i++;
+                        }
+                    }
         }
 
         [Fact]
         public void The_request_form_gets_every_direction_on_every_card()
         {
-            // BBA plays two cards; Brill reads each with its own model where it has one; BBA reads Brill's default by its table.
-            var bbaCards = new EngineDef { Name = "BBA", Kind = "seatapi", System = "BBA", Url = "http://b", ClosedUrl = "http://b2", Cards = new[] { "BBA-21GF", "BBA-Sayc" } };
-            var cards = new EngineCards();
-            var field = new[] { Brill, bbaCards };
-
-            var brillReads = LiveHostRequests.ReadsFor(Brill, field, cards);
-            Assert.Equal(new[] { "BBA" }, brillReads.Keys);
-            Assert.Equal(new[] { "BBA-21GF", "BBA-Sayc" }, brillReads["BBA"].Keys.OrderBy(k => k));
-            Assert.All(brillReads["BBA"].Values, r => Assert.False(string.IsNullOrEmpty(r.Quality)));
-
-            var bbaReads = LiveHostRequests.ReadsFor(bbaCards, field, cards);
-            Assert.Equal(CardAlignment.For(bbaCards, Brill, null, cards.ReadsOf(bbaCards)).Quality, Assert.Single(bbaReads["Brill"]).Value.Quality);
+            var two = new EngineDef { Name = "Two", Kind = "seatapi", System = "New", Url = "http://t", Cards = new[] { "New", "GIB-BBO" } };
+            var reader = Robot("Reader", "ACOL");
+            var cards = new EngineCards { DataDir = _dir };
+            cards.Learn(reader, EngineCards.ReadAnswer("{\"playsSystems\":[\"ACOL\"],\"readsSystems\":[\"GIB-BBO\",\"ACOL\"]}")!);
+            Answered(("Another", "New", "ACOL"));
+            var reads = LiveHostRequests.ReadsFor(reader, new[] { reader, two }, cards);
+            Assert.Equal(new LiveHostRequests.CardReadView("none", null, true, "ACOL"), reads["Two"]["New"]);
+            Assert.Equal(new LiveHostRequests.CardReadView("exact", "GIB-BBO", false), reads["Two"]["GIB-BBO"]);
         }
-}
+    }
 }

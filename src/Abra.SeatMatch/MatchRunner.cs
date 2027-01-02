@@ -265,17 +265,18 @@ namespace Abra.SeatMatch
         public bool CardChosen { get; init; }
 
         /// <summary>
-        /// The card this team's server asked to read its opponents with, in the <c>preferred</c> of its <c>GET
-        /// /</c> (the Seat Robot API section 4, "The session you are asked about"; applied by <see
-        /// cref="SessionPreferences"/>): sent as <c>theirSystem</c> / <c>theirCarding</c> in place of the
-        /// opponents' own names. The carding may also be given with <c>--home-reads-carding</c>, which a
-        /// <c>preferred</c> one replaces. Null: the opponents' names, as before.
+        /// The name this team's server is told the opponents play, in place of their own: given (<c>--home-reads-system</c>,
+        /// <c>--home-reads-carding</c>), or asked for by the server itself in the <c>preferred</c> of its <c>GET /</c>, which replaces
+        /// the given one (<see cref="SessionPreferences"/>). Null: the opponents' names.
         /// </summary>
         public string? ReadsOpponentsAsSystem { get; init; }
         public string? ReadsOpponentsAsCarding { get; init; }
 
+        /// <summary><c>--home-told-nothing</c>: its server is not told the opponents' system, unless it asks for one itself.</summary>
+        public bool ToldNothing { get; init; }
+
         /// <summary>What this team's server is told the opponents play: its own choice, else their names.</summary>
-        public string? TheirSystemFor(TeamSpec? opponents) => ReadsOpponentsAsSystem ?? opponents?.SharedSystem;
+        public string? TheirSystemFor(TeamSpec? opponents) => ReadsOpponentsAsSystem ?? (ToldNothing ? null : opponents?.SharedSystem);
         public string? TheirCardingFor(TeamSpec? opponents) => ReadsOpponentsAsCarding ?? opponents?.EffectiveSharedCarding;
 
         /// <summary>

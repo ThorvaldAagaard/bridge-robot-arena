@@ -5,11 +5,6 @@
     "Acol",
     "Acol-NoWeakTwos"
   ],
-  "nearest": {
-    "Acol-NoWeakTwos": [
-      "Acol"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": null,

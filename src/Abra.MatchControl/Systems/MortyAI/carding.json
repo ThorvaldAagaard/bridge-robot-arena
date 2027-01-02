@@ -13,32 +13,6 @@
     "MortyAI-Precision",
     "MortyAI-PolishClub"
   ],
-  "nearest": {
-    "MortyAI": [
-      "GIB-BBO",
-      "21GF"
-    ],
-    "MortyAINovel": [
-      "MortyAI",
-      "GIB-BBO",
-      "21GF"
-    ],
-    "MortyAI-Sayc": [
-      "SAYC"
-    ],
-    "MortyAI-SEF": [
-      "SEF"
-    ],
-    "MortyAI-Acol": [
-      "ACOL"
-    ],
-    "MortyAI-Precision": [
-      "PRECISION"
-    ],
-    "MortyAI-PolishClub": [
-      "POLISH"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "king",

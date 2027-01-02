@@ -6,12 +6,6 @@
   "cards": [
     "Jethro"
   ],
-  "nearest": {
-    "Jethro": [
-      "GIB-BBO",
-      "21GF"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": "ace",

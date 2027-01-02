@@ -6,12 +6,6 @@
   "cards": [
     "Pidgin"
   ],
-  "nearest": {
-    "Pidgin": [
-      "Natural",
-      "SAYC"
-    ]
-  },
   "leads": {
     "suit": {
       "fromAK": null,

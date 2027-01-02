@@ -13,8 +13,10 @@ namespace Abra.MatchControl
     /// <param name="KeepsAGame"><c>"stateless": false</c>: it sits at one table, so it can play one match at a time.</param>
     /// <param name="Stated">The system it names as its own (<see cref="EngineCards.StatedDefault"/>), also when it lists none.</param>
     /// <param name="Players"><c>"players": true</c>: it wants to know who sits where.</param>
+    /// <param name="Nearest"><c>"nearest"</c>: for a card of its own, the cards near to it, best first.</param>
     /// <param name="TableManager">It is a Table Manager robot behind Abra.TmSeatApi, by its <c>via</c>.</param>
-    public sealed record EngineAnswer(IReadOnlyList<string>? Cards, string? Default, IReadOnlyList<string>? ReadsSystems, bool Players, string? Stated = null, bool KeepsAGame = false, IReadOnlyList<string>? Cardings = null, bool TableManager = false);
+    public sealed record EngineAnswer(IReadOnlyList<string>? Cards, string? Default, IReadOnlyList<string>? ReadsSystems, bool Players, string? Stated = null, bool KeepsAGame = false, IReadOnlyList<string>? Cardings = null, bool TableManager = false,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? Nearest = null);
 
     /// <summary>
     /// The cards each engine can be entered with: the <c>playsSystems</c> of its <c>GET /</c>, with
@@ -24,7 +26,7 @@ namespace Abra.MatchControl
     /// <item>engines.json <c>"cards"</c> wins: for a server that lists nothing (BBO's, Jack) or lists more than it
     /// should be entered with (BBA-SeatApi lists every card it can read). Its first entry is the default.</item>
     /// <item>Else what the engine last answered. A failed ask keeps the previous answer.</item>
-    /// <item>Else, never answered: the one card Match Control names it by today (<see cref="TeamArguments.SharedNameOf"/>).</item>
+    /// <item>Else, never answered: the one card Match Control names it by today (<see cref="TeamArguments.GivenCard"/>).</item>
     /// </list>
     /// Old names are given as their card names (<c>21GF-GIB</c> -> <c>GIB-BBO</c>); a generic name (<c>SAYC</c>) and a name
     /// in no table (a server's own dialect) are kept as they are.
@@ -39,6 +41,9 @@ namespace Abra.MatchControl
         private readonly ConcurrentDictionary<string, (EngineAnswer Answer, DateTime Utc)> _learned = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, DateTime> _asked = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Where the answers about cards are kept (<see cref="CardMatches"/>); null = none are.</summary>
+        public string? DataDir { get; init; }
+
         /// <summary>By name and address: a robot added again at another address does not get the old one's list.</summary>
         private static string Key(EngineDef engine) => engine.Name + "\n" + engine.Url;
 
@@ -52,12 +57,12 @@ namespace Abra.MatchControl
             }
             if (_learned.TryGetValue(Key(engine), out var learned) && learned.Answer.Cards is { Count: > 0 } answered)
             {
-                // BrilliaNN's server names Brill's system as its default, but BrilliaNN plays GIB-BBO: the opponents are told that.
-                if (engine.KnownCard is { } plays && answered.FirstOrDefault(c => SeatApiCardNames.Same(c, plays)) is { } ours)
+                // The card set for it on the page Robots goes before the server's default, when the server plays it.
+                if (engine.Plays is { } plays && answered.FirstOrDefault(c => SeatApiCardNames.Same(c, plays)) is { } ours)
                     return new EngineCardList(answered.Where(c => c == ours).Concat(answered.Where(c => c != ours)).ToList(), ours, "GET /", learned.Utc);
                 return new EngineCardList(answered, learned.Answer.Default ?? answered[0], "GET /", learned.Utc);
             }
-            string own = TeamArguments.SharedNameOf(engine);
+            string own = TeamArguments.GivenCard(engine);
             return new EngineCardList(new[] { own }, own, "its default card", null);
         }
 
@@ -74,25 +79,28 @@ namespace Abra.MatchControl
                 : $"{engine.Name} is not entered with {card.Trim()}: its cards are {string.Join(", ", list.Cards)} ({list.Source}).";
         }
 
-        /// <summary>
-        /// The default card <paramref name="engine"/>'s GET / last stated (or engines.json <c>"cards"</c>' first); null
-        /// when neither is known. Unlike <see cref="For"/> it never falls back to <see cref="TeamArguments.SharedNameOf"/>,
-        /// which <see cref="TeamArguments.Chosen"/> already compares with.
-        /// </summary>
+        /// <summary>The default card <paramref name="engine"/>'s GET / last stated (or engines.json <c>"cards"</c>' first); null when neither is known.</summary>
         public string? LearnedDefault(EngineDef engine)
         {
             var list = For(engine);
             return list.Source == "its default card" ? null : list.Default;
         }
 
-        /// <summary>What <paramref name="engine"/> last said about reading the opponents; nothing known = no list, no players.</summary>
-        /// <remarks>Only Abra.TmSeatApi picks the opponents' card from the players' names. Another server that asks for the names and
-        /// lists what it reads is told the card: BridgeCup, which lists CardBot-RL, was told CardBot plays BEN-21GF (2026-12-31).</remarks>
+        /// <summary>What <paramref name="engine"/> last said about reading the opponents, with what was answered about cards; nothing known = no list.</summary>
+        /// <remarks>Only Abra.TmSeatApi picks the opponents' card from the players' names; another server that asks for the names and lists
+        /// what it reads is told the card.</remarks>
         public EngineReads ReadsOf(EngineDef engine)
-            => _learned.TryGetValue(Key(engine), out var learned)
-                ? new EngineReads(learned.Answer.ReadsSystems,
-                    learned.Answer.Players && (learned.Answer.TableManager || learned.Answer.ReadsSystems == null), learned.Answer.Cardings)
-                : new EngineReads(null, false);
+        {
+            var matches = DataDir == null ? null : CardMatches.Load(DataDir);
+            return _learned.TryGetValue(Key(engine), out var learned)
+                ? new EngineReads(learned.Answer.ReadsSystems, learned.Answer.Players && learned.Answer.TableManager, learned.Answer.Cardings, matches)
+                : new EngineReads(null, false, null, matches);
+        }
+
+        /// <summary>The cards <paramref name="engine"/>'s server says are near to <paramref name="card"/>, best first.</summary>
+        public IReadOnlyList<string> NearestOf(EngineDef engine, string card)
+            => _learned.TryGetValue(Key(engine), out var learned) && learned.Answer.Nearest is { } nearest
+               && nearest.FirstOrDefault(n => SeatApiCardNames.Same(n.Key, card)).Value is { } near ? near : Array.Empty<string>();
 
         /// <summary>For the tests: an engine's GET / answer, as if it had been asked.</summary>
         public void Learn(EngineDef engine, EngineAnswer answer) => _learned[Key(engine)] = (answer, DateTime.UtcNow);
@@ -165,12 +173,24 @@ namespace Abra.MatchControl
                         ? c.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList() : null,
                     // "Abra.TmSeatApi (Table Manager)"; robots installed before ABRA 1.0 have another prefix.
                     root.TryGetProperty("via", out var via) && via.ValueKind == JsonValueKind.String
-                        && via.GetString()!.Contains("TmSeatApi", StringComparison.OrdinalIgnoreCase));
+                        && via.GetString()!.Contains("TmSeatApi", StringComparison.OrdinalIgnoreCase), Nearest(root));
             }
             catch (JsonException)
             {
                 return null;
             }
+        }
+
+        /// <summary><c>"nearest": {"MyRobot-21GF": ["GIB-BBO", "21GF"]}</c>; one name may stand without the brackets.</summary>
+        private static Dictionary<string, IReadOnlyList<string>>? Nearest(JsonElement root)
+        {
+            if (!root.TryGetProperty("nearest", out var n) || n.ValueKind != JsonValueKind.Object) return null;
+            var result = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var card in n.EnumerateObject())
+                result[card.Name] = card.Value.ValueKind == JsonValueKind.String ? new[] { card.Value.GetString()! }
+                    : card.Value.ValueKind == JsonValueKind.Array ? card.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList()
+                    : Array.Empty<string>();
+            return result;
         }
 
         private static (IReadOnlyList<string> Cards, string Default)? Cards(JsonElement root)
