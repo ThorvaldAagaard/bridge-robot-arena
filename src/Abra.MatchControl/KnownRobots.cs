@@ -38,8 +38,8 @@ namespace Abra.MatchControl
             // It plays Pidgin's system; what it reads is by its own list.
             new("Lundi", "Pidgin"),
             new("BRL", null, "forced"), new("BRL-StrongPass", null, "forced"),
-            // It names its system STARK-BRO: the strong pass of BRL-StrongPass, call for call.
-            new("Stark-AlphaBridge", "BRL-StrongPass", Card: "BRL-StrongPass"),
+            // It names its system STARK-PFSP: BRL's PFSP model, natural and near BRL's (2027-01-01; the strong pass before).
+            new("Stark-AlphaBridge", "BRL"),
             // BEN with BRL's strong pass bidding and CardBot's card play. What it reads is by its own list.
             new("Muppet", "BRL-StrongPass", Card: "BRL-StrongPass"),
             // A system of its own: 1H shows spades, 1S hearts, 1C and 1NT are artificial. No other robot's card comes near it.
@@ -53,7 +53,8 @@ namespace Abra.MatchControl
             ["BRLRL"] = "BRL",
             ["BRL"] = "BRL-StrongPass",   // the model named BRL is the one with the strong pass; BRL-RL is the natural one
             ["PidginV4"] = "Pidgin",
-            ["STARKAlphaBridgeG"] = "Stark-AlphaBridge",   // the G is its engine generation
+            ["STARKAlphaBridgeG"] = "Stark-AlphaBridge",   // the letter is its engine generation
+            ["STARKAlphaBridgeH"] = "Stark-AlphaBridge",
         };
 
         /// <summary>Names an operator may have given it.</summary>

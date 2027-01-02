@@ -131,19 +131,21 @@ namespace Abra.MatchControl.Tests
                 Assert.Contains(Sent("theirSystem", robot, Added(opponent), new(new[] { "GIB-BBO" }, false)), new[] { null, "GIB-BBO" });
         }
 
-        /// <summary>STARK AlphaBridge bids BRL's strong pass: told as that where it is listed, and never as a natural card.</summary>
-        [Fact]
-        public void Stark_AlphaBridge_is_read_as_the_strong_pass_it_plays()
+        /// <summary>STARK AlphaBridge bids BRL's natural PFSP model since 2027-01-01: told as BRL is, and no longer as the strong pass.</summary>
+        [Theory]
+        [InlineData("STARK AlphaBridge G")]
+        [InlineData("STARK AlphaBridge H")]
+        public void Stark_AlphaBridge_is_read_as_the_natural_BRL(string says)
         {
-            var robot = Added("Stark", "STARK AlphaBridge G");
+            var robot = Added("My robot", says);
             Assert.Equal("Stark-AlphaBridge", robot.KnownAs);
-            Assert.Equal("BRL-StrongPass", CardAlignment.For(Added("Brill"), robot, null, new(new[] { "Brill-21GF", "BRL-StrongPass" }, false)).Told);
-            Assert.Null(Sent("theirSystem", Added("RoboBridge"), robot, new(new[] { "BEN-21GF", "GIB-BBO", "SAYC" }, true)));
-            Assert.Null(SeatApi.OpponentCards.BenReadName("Stark-AlphaBridge", "BRL-StrongPass"));
-            Assert.Equal("brl_fsp", Sent("theirSystem", Added("Creole"), robot, new(null, false)));
+            EngineReads reads = new(new[] { "Brill-21GF", "BRL-Sayc", "BRL-StrongPass" }, false);
+            Assert.Equal("BRL-Sayc", CardAlignment.For(Added("Brill"), robot, null, reads).Told);
+            // Its own card, chosen for a match: the nearest listed, as its author's card is BRL-Sayc with six settings changed.
+            Assert.Equal(new[] { "BRL-Sayc", "SAYC" }, SeatApi.SeatApiCardFiles.NearestChains(Path.Combine(AppContext.BaseDirectory, "Systems"))["STARK-PFSP"]);
+            Assert.Equal("BRL-Sayc", SeatApi.OpponentCards.BenReadName("Stark-AlphaBridge", "BRL"));
+            Assert.Equal("SAYC", Sent("theirSystem", Added("Creole"), robot, new(null, false)));
             Assert.Equal("brl_fsp", Sent("theirSystem", Added("Creole"), Added("BRL-StrongPass"), new(null, false)));
-            foreach (string reader in new[] { "CardBot", "Sid", "BrilliaNN" })
-                Assert.Equal("BRL-StrongPass", Sent("theirSystem", Added(reader), robot, new(new[] { "GIB-BBO", "BRL-StrongPass" }, false)));
         }
 
         /// <summary>Muppet is BEN's server with BRL's strong pass: known by its own name, told as a strong pass, and never asked to play BEN's system.</summary>

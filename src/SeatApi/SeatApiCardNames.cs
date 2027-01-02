@@ -162,6 +162,8 @@ namespace SeatApi
             // Bridge Pro's and Kinjal's cards: BBA-21GF with changes; their servers name them 21GF.
             ["BridgePro-21GF"] = "21GF",
             ["Kinjal-21GF"] = "21GF",
+            // STARK AlphaBridge's card (2027-01-02): BRL-Sayc with six settings changed, so BRL-Sayc first (carding.json nearest).
+            ["STARK-PFSP"] = "SAYC",
             // BridgeCup's five systems (2027-01-01; its default is GIB-BBO): its GET /cc answers GIB-BBO's card for BridgeCup-21GF,
             // and the others each by its system (BenjiAcol and Natural: a 12-14 1NT, BBA's Acol type).
             ["BridgeCup-21GF"] = "GIB-BBO",

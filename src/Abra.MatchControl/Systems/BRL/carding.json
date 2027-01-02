@@ -2,14 +2,20 @@
   "system": "BRL",
   "robots": [
     "BRL",
-    "BRL-WBridge"
+    "BRL-WBridge",
+    "Stark-AlphaBridge"
   ],
   "cards": [
-    "BRL-Sayc"
+    "BRL-Sayc",
+    "STARK-PFSP"
   ],
   "nearest": {
     "BRL-Sayc": [
       "WBridge5-Sayc",
+      "SAYC"
+    ],
+    "STARK-PFSP": [
+      "BRL-Sayc",
       "SAYC"
     ]
   },
@@ -17,54 +23,63 @@
     "suit": {
       "fromAK": null,
       "touchingHonours": null,
-      "length": null,
+      "length": "arbitrary",
       "secondFromNothing": null,
       "fromDoubleton": null,
       "fromThreeSmall": null,
       "fromFourSmall": null,
       "fromFiveSmall": null,
-      "fromHxx": null
+      "fromHxx": null,
+      "spotCards": "none",
+      "honourCards": "none"
     },
     "notrump": {
       "fromAK": null,
       "touchingHonours": null,
-      "length": null,
+      "length": "arbitrary",
       "secondFromNothing": null,
       "fromDoubleton": null,
       "fromThreeSmall": null,
       "fromFourSmall": null,
       "fromFiveSmall": null,
-      "fromHxx": null
+      "fromHxx": null,
+      "spotCards": "none",
+      "honourCards": "none"
     }
   },
   "signals": {
     "onPartnersLead": {
-      "suit": null,
-      "notrump": null
+      "suit": "none",
+      "notrump": "none"
     },
     "onDeclarersLead": {
-      "suit": null,
-      "notrump": null
+      "suit": "none",
+      "notrump": "none"
     },
     "discards": {
-      "suit": null,
-      "notrump": null
+      "suit": "none",
+      "notrump": "none"
     },
     "attitude": null,
     "count": null,
     "residualCount": null,
-    "countInTrumps": null,
-    "trumpSignal": null,
+    "countInTrumps": false,
+    "trumpSignal": "none",
     "evenCountCard": null,
-    "signalTricks": null,
-    "countOnKingQueenLead": null,
-    "suitPreferenceOnAceLead": null,
-    "suitPreferenceWhenGivingRuff": null
+    "signalTricks": 0,
+    "countOnKingQueenLead": false,
+    "suitPreferenceOnAceLead": false,
+    "suitPreferenceWhenGivingRuff": false,
+    "suitPreferenceFromLongSuit": false,
+    "smithEcho": {
+      "suit": false,
+      "notrump": false
+    }
   },
   "reads": {
     "honourLeads": null,
     "lengthLeads": null,
-    "attitude": null,
-    "count": null
+    "attitude": false,
+    "count": false
   }
 }

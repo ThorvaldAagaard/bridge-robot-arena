@@ -114,7 +114,7 @@ namespace SeatApi
             "Lia" => "ep_lia-21gf",
             "WBridge5" => "wb5",
             "BRL" => "SAYC",   // BRL-RL: a plain natural 5-card-major system, not WBridge5's (2026-12-06 probe)
-            "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => "brl_fsp",   // the model they bid with, by its own name (2026-12-29)
+            "BRL-StrongPass" or "Muppet" => "brl_fsp",   // the model they bid with, by its own name (2026-12-29)
             "Pidgin" => "VieNNa",
             "PowerShark" => "ep_shark-sayc",
             "MicroBridge" => "SAYC",
@@ -181,8 +181,9 @@ namespace SeatApi
             // Bridge Pro plays 21GF, which RoboBridge does not list. Of the cards it lists, Lia's is the nearest to Bridge Pro's own
             // (40 of 210 settings differ; BBA-ZBridge 44, BEN-21GF 47): 1NT semi-forcing, Bergen, Multi-Landy, RKC 1430 (2026-12-27).
             "BridgePro" or "Kinjal" => "LIA-21GF",   // the nearest to Kinjal's card too (v1.2, 2027-01-01: 35 settings differ, BBA-ZBridge 43, BEN-21GF 48)
-            // Stark-AlphaBridge (2026-12-29) and Muppet bid BRL-StrongPass's strong pass.
-            "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" => null,
+            // Muppet (2026-12-31) bids with the same strong-pass model as BRL-StrongPass. Stark-AlphaBridge did until 2027-01-01; it is
+            // natural now and read as BRL (readAs).
+            "BRL-StrongPass" or "Muppet" => null,
             // BridgeDuo's own system (1H shows spades, 1S hearts, 1C and 1NT are artificial) is like no card (2026-12-30).
             "BridgeDuo" => null,
             _ => RoboBridgeCard(robot),
@@ -233,7 +234,7 @@ namespace SeatApi
             // Read as BBA elsewhere, but Lia's card is the nearest BEN lists: 35 settings differ for each, against 40 (Bridge Pro)
             // and 46 (Kinjal) for BBA-21GF, which they were sent until 2027-01-01. BEN ignores theirCarding.
             "BridgePro" or "Kinjal" => "LIA-21GF",
-            "Jack" or "BRL-StrongPass" or "Stark-AlphaBridge" or "Muppet" or "BridgeDuo" => null,
+            "Jack" or "BRL-StrongPass" or "Muppet" or "BridgeDuo" => null,
             _ => robot switch
             {
                 "Brill" => "Brill-21GF",                // Brill and BrilliaNN

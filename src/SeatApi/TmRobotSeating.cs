@@ -213,6 +213,7 @@ namespace SeatApi
             "Sid" => "Sid.bbsa",
             "BridgePro" => "BridgePro-21GF.bbsa",
             "Kinjal" => "Kinjal-21GF.bbsa",
+            "Stark-AlphaBridge" => "STARK-PFSP.bbsa",   // BRL-Sayc with six settings changed
             "BridgeCup" => "GIB-BBO.bbsa",   // its default
             "BBAZBridge" => "BBA-ZBridge.bbsa",   // its author's own card in matches (2026-11-30)
             // Each card's file from its probe.
